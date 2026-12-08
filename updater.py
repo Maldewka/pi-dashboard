@@ -395,7 +395,8 @@ def download_file(
     digest = hashlib.sha256()
     total = 0
     try:
-        with opener(_request(url, "application/octet-stream"), timeout=30) as resp:
+        # "*/*": api.github.com zipball URLs answer 415 to application/octet-stream.
+        with opener(_request(url, "*/*"), timeout=30) as resp:
             expected = 0
             try:
                 expected = int(resp.headers.get("Content-Length") or 0)

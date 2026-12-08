@@ -294,6 +294,32 @@ class GitHubTests(unittest.TestCase):
         self.assertFalse(updater.check_for_update("a/b", "2.0.0", urlopen=op)["update_available"])
 
 
+class DownloadTests(unittest.TestCase):
+    def test_download_accepts_anything_so_zipball_urls_work(self) -> None:
+        seen = {}
+
+        def urlopen(req, timeout=None):
+            seen["accept"] = req.get_header("Accept")
+            seen["url"] = req.full_url
+            return FakeResp(b"zipdata")
+
+        with tempfile.TemporaryDirectory() as raw:
+            dest = Path(raw) / "z.zip"
+            digest = updater.download_file("https://api.github.com/repos/a/b/zipball/v1.4.1", dest, urlopen=urlopen)
+            self.assertEqual(dest.read_bytes(), b"zipdata")
+        self.assertEqual(seen["accept"], "*/*")  # GitHub returns 415 for application/octet-stream here
+        import hashlib
+        self.assertEqual(digest, hashlib.sha256(b"zipdata").hexdigest())
+
+    def test_size_limit_and_empty_download(self) -> None:
+        with tempfile.TemporaryDirectory() as raw:
+            dest = Path(raw) / "z.zip"
+            with self.assertRaisesRegex(updater.UpdateError, "safety limit"):
+                updater.download_file(GOOD_URL, dest, urlopen=lambda r, timeout=None: FakeResp(b"x" * 50), max_bytes=10)
+            with self.assertRaisesRegex(updater.UpdateError, "empty"):
+                updater.download_file(GOOD_URL, dest, urlopen=lambda r, timeout=None: FakeResp(b""))
+
+
 class SameOriginTests(unittest.TestCase):
     base = {"Host": "pi.local:8080", "X-Requested-With": "PiDashboard"}
 
