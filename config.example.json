@@ -1,0 +1,72 @@
+{
+  "port": 8080,
+  "bind": "0.0.0.0",
+  "timezone": "America/Chicago",
+  "clock_format": "12",
+  "settings_password": "",
+  "calendars": [
+    {
+      "name": "US Holidays",
+      "url": "https://calendar.google.com/calendar/ical/en.usa%23holiday%40group.v.calendar.google.com/public/basic.ics",
+      "color": "#89a8d4"
+    }
+  ],
+  "photos": {
+    "folder": "photos",
+    "interval_seconds": 30,
+    "cache_images": true,
+    "cache_folder": "cache/google-photos",
+    "album_refresh_seconds": 3600,
+    "image_size": "w1920-h1080",
+    "sources": [
+      {
+        "type": "local",
+        "name": "Local",
+        "folder": "photos"
+      }
+    ]
+  },
+  "weather": {
+    "latitude": 41.8781,
+    "longitude": -87.6298,
+    "location_name": "Chicago",
+    "units": "F"
+  },
+  "stocks": {
+    "tickers": [
+      "MRGE"
+    ]
+  },
+  "refresh": {
+    "calendar_seconds": 900,
+    "weather_seconds": 900,
+    "stocks_seconds": 300,
+    "photos_seconds": 60
+  },
+  "calendar_days_ahead": 45,
+  "calendar_days_back": 1,
+  "layout": {
+    "theme": "chalkboard",
+    "font": "Architects Daughter",
+    "show": {
+      "clock": true,
+      "photo": true,
+      "weather": true,
+      "calendar": true,
+      "stocks": true
+    },
+    "calendar_weeks": 4,
+    "week_start": "sunday",
+    "left_column_width_percent": 30,
+    "photo_fit": "cover",
+    "stocks_position": "under_clock"
+  },
+  "greenline_trigger": {
+    "enabled": false
+  },
+  "update": {
+    "repo": "Maldewka/pi-dashboard",
+    "check_daily": true,
+    "preserve": []
+  }
+}

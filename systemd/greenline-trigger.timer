@@ -1,0 +1,10 @@
+[Unit]
+Description=Greenline market-open trigger at 9:30 AM America/New_York on weekdays
+
+[Timer]
+OnCalendar=Mon..Fri 09:30:00 America/New_York
+Persistent=false
+AccuracySec=1s
+
+[Install]
+WantedBy=timers.target

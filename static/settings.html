@@ -1,0 +1,852 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="color-scheme" content="dark" />
+  <title>Pi Dashboard Settings</title>
+  <style>
+    @font-face {
+      font-family: "Architects Daughter";
+      src: url("/static/fonts/ArchitectsDaughter-Regular.ttf") format("truetype");
+      font-weight: 400;
+      font-style: normal;
+      font-display: swap;
+    }
+    :root {
+      --bg: #0b1220;
+      --card: rgba(16, 24, 40, 0.88);
+      --line: rgba(200, 220, 245, 0.16);
+      --text: #eef3f8;
+      --muted: #a9b8cc;
+      --accent: #9eb9dc;
+      --btn: #3d6ea5;
+      --danger: #b45c63;
+      --ok: #3d8f70;
+      --radius: 14px;
+      --ui: "Source Sans 3", "Noto Sans", "Segoe UI", sans-serif;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      min-height: 100dvh;
+      font-family: var(--ui);
+      color: var(--text);
+      background: #070b14 url("/static/chalkboard.jpg") center / cover no-repeat fixed;
+      line-height: 1.45;
+    }
+    body::before {
+      content: "";
+      position: fixed; inset: 0;
+      background: rgba(7, 11, 20, 0.55);
+      pointer-events: none;
+    }
+    .wrap { position: relative; z-index: 1; max-width: 760px; margin: 0 auto; padding: 20px 16px 120px; }
+    header.top { display: flex; justify-content: space-between; align-items: flex-end; gap: 12px; margin-bottom: 18px; }
+    h1 {
+      font-family: "Architects Daughter", cursive;
+      font-weight: 400;
+      font-size: 32px;
+      margin: 0;
+      letter-spacing: 0.04em;
+      text-transform: uppercase;
+    }
+    .sub { color: var(--muted); font-size: 14px; margin-top: 2px; }
+    a.dash {
+      color: var(--accent);
+      text-decoration: none;
+      font-size: 14px;
+      padding: 8px 12px;
+      border: 1px solid var(--line);
+      border-radius: 999px;
+      background: var(--card);
+    }
+    section.card {
+      background: var(--card);
+      border: 1px solid var(--line);
+      border-radius: var(--radius);
+      padding: 16px 16px 18px;
+      margin-bottom: 14px;
+      backdrop-filter: blur(10px);
+    }
+    section.card h2 {
+      font-family: "Architects Daughter", cursive;
+      font-size: 20px;
+      font-weight: 400;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      margin: 0 0 12px;
+      color: var(--accent);
+    }
+    label, .label { display: block; font-size: 13px; color: var(--muted); margin: 10px 0 4px; }
+    input[type="text"], input[type="number"], input[type="password"], input[type="url"], select, textarea {
+      width: 100%;
+      font: 16px/1.4 var(--ui);
+      padding: 10px 12px;
+      border-radius: 10px;
+      border: 1px solid var(--line);
+      background: #0a1220;
+      color: var(--text);
+    }
+    textarea { min-height: 70px; resize: vertical; }
+    .row { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+    .row3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 10px; }
+    .checks { display: flex; flex-wrap: wrap; gap: 10px 16px; margin-top: 6px; }
+    .checks label { display: flex; align-items: center; gap: 8px; margin: 0; color: var(--text); font-size: 15px; }
+    .checks input { width: 18px; height: 18px; }
+    button, .btn {
+      font: 16px/1 var(--ui);
+      border: 0;
+      border-radius: 10px;
+      padding: 11px 16px;
+      background: var(--btn);
+      color: white;
+      cursor: pointer;
+    }
+    button.secondary { background: transparent; border: 1px solid var(--line); color: var(--text); }
+    button.danger, .btn.danger { background: var(--danger); }
+    button:disabled { opacity: 0.6; }
+    .cal-row, .ticker-row {
+      display: grid;
+      grid-template-columns: 1fr 1.4fr 52px auto;
+      gap: 8px;
+      align-items: end;
+      margin-bottom: 8px;
+    }
+    .cal-row input[type="color"] { height: 42px; width: 52px; padding: 2px; background: #0a1220; border: 1px solid var(--line); border-radius: 8px; }
+    .photos { display: grid; grid-template-columns: repeat(auto-fill, minmax(110px, 1fr)); gap: 10px; margin-top: 10px; }
+    .photos figure {
+      margin: 0; position: relative; aspect-ratio: 1; border-radius: 10px; overflow: hidden;
+      border: 1px solid var(--line); background: #0a1220;
+    }
+    .photos img { width: 100%; height: 100%; object-fit: cover; display: block; }
+    .src-row {
+      border: 1px solid var(--line);
+      border-radius: 10px;
+      padding: 10px;
+      margin-bottom: 10px;
+      background: #0a1220;
+    }
+    .src-row .src-fields { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+    .src-row .src-span { grid-column: 1 / -1; }
+    .src-row .src-actions { display: flex; gap: 8px; margin-top: 8px; flex-wrap: wrap; align-items: center; }
+    .src-status { font-size: 13px; color: var(--muted); min-height: 1.2em; }
+    .src-status.ok { color: #8fd4b4; }
+    .src-status.err { color: #f0a0a4; }
+    .photos figcaption {
+      position: absolute; left: 0; right: 0; bottom: 0;
+      font-size: 11px; padding: 4px 6px;
+      background: rgba(0,0,0,0.55); color: #dce3ee;
+      white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    }
+    .photos button {
+      position: absolute; top: 6px; right: 6px;
+      padding: 4px 8px; font-size: 12px; background: var(--danger);
+    }
+    #geo-results { list-style: none; padding: 0; margin: 8px 0 0; }
+    #geo-results li {
+      padding: 10px 12px;
+      border: 1px solid var(--line);
+      border-bottom: 0;
+      background: #0a1220;
+      cursor: pointer;
+    }
+    #geo-results li:first-child { border-radius: 10px 10px 0 0; }
+    #geo-results li:last-child { border-radius: 0 0 10px 10px; border-bottom: 1px solid var(--line); }
+    #geo-results li:hover { background: #162338; }
+    .bar {
+      position: fixed; left: 0; right: 0; bottom: 0; z-index: 5;
+      display: flex; gap: 10px; justify-content: center; align-items: center;
+      padding: 12px 16px calc(12px + env(safe-area-inset-bottom));
+      background: rgba(8, 12, 20, 0.92);
+      border-top: 1px solid var(--line);
+      backdrop-filter: blur(12px);
+    }
+    .bar .status { color: var(--muted); font-size: 14px; min-width: 40%; }
+    .bar .status.ok { color: #8fd4b4; }
+    .bar .status.err { color: #f0a0a4; }
+    #login {
+      position: relative; z-index: 1;
+      max-width: 400px; margin: 14vh auto; padding: 24px;
+      background: var(--card); border: 1px solid var(--line); border-radius: 16px;
+    }
+    #login h1 { font-size: 26px; margin-bottom: 8px; }
+    hidden, [hidden] { display: none !important; }
+    .badge { font-family: var(--ui); font-size: 12px; text-transform: none; letter-spacing: 0; background: var(--ok); color: #fff; padding: 2px 8px; border-radius: 999px; vertical-align: middle; }
+    pre.notes { white-space: pre-wrap; max-height: 220px; overflow: auto; background: #0a1220; border: 1px solid var(--line); border-radius: 10px; padding: 10px; font-size: 13px; color: var(--muted); }
+    @media (max-width: 640px) {
+      .row, .row3, .cal-row, .ticker-row { grid-template-columns: 1fr; }
+      .cal-row input[type="color"] { width: 100%; }
+      h1 { font-size: 26px; }
+    }
+  </style>
+</head>
+<body>
+  <div id="login" hidden>
+    <h1>Settings</h1>
+    <p class="sub">This dashboard is password-protected.</p>
+    <label for="password">Password</label>
+    <input id="password" type="password" autocomplete="current-password" />
+    <p id="login-err" class="status err"></p>
+    <p style="margin-top:14px"><button id="login-btn" type="button">Open settings</button></p>
+  </div>
+  <div id="app" hidden>
+    <div class="wrap">
+      <header class="top">
+        <div>
+          <h1>Settings</h1>
+          <div class="sub">Edits are saved to config.json on this Pi. The TV display reloads on its own after you save.</div>
+        </div>
+        <a class="dash" href="/">View dashboard</a>
+      </header>
+
+      <section class="card">
+        <h2>Display</h2>
+        <div class="row">
+          <div>
+            <label for="theme">Theme</label>
+            <select id="theme">
+              <option value="chalkboard">Chalkboard</option>
+              <option value="glass">Glass</option>
+            </select>
+          </div>
+          <div>
+            <label for="font">Font</label>
+            <select id="font">
+              <option value="Architects Daughter">Architects Daughter (chalk)</option>
+              <option value="system">System sans</option>
+            </select>
+          </div>
+        </div>
+        <div class="label">Show panels</div>
+        <div class="checks" id="show-panels">
+          <label><input type="checkbox" data-panel="clock" /> Clock</label>
+          <label><input type="checkbox" data-panel="photo" /> Photo</label>
+          <label><input type="checkbox" data-panel="weather" /> Weather</label>
+          <label><input type="checkbox" data-panel="calendar" /> Calendar</label>
+          <label><input type="checkbox" data-panel="stocks" /> Stocks</label>
+        </div>
+        <div class="row3">
+          <div>
+            <label for="calendar_weeks">Calendar weeks</label>
+            <input id="calendar_weeks" type="number" min="1" max="8" />
+          </div>
+          <div>
+            <label for="week_start">Week starts</label>
+            <select id="week_start">
+              <option value="sunday">Sunday</option>
+              <option value="monday">Monday</option>
+            </select>
+          </div>
+          <div>
+            <label for="left_width">Left column %</label>
+            <input id="left_width" type="number" min="18" max="50" />
+          </div>
+        </div>
+        <div class="row">
+          <div>
+            <label for="photo_fit">Photo fit</label>
+            <select id="photo_fit">
+              <option value="cover">Cover (fill the frame)</option>
+              <option value="contain">Contain (show the whole photo)</option>
+            </select>
+          </div>
+          <div>
+            <label for="stocks_position">Stocks position</label>
+            <select id="stocks_position">
+              <option value="under_clock">Under the clock</option>
+              <option value="under_weather">Under the weather</option>
+              <option value="left_bottom">Bottom of the left column</option>
+              <option value="bottom">Full-width bar at the bottom</option>
+            </select>
+          </div>
+        </div>
+      </section>
+
+      <section class="card">
+        <h2>Clock</h2>
+        <div class="row">
+          <div>
+            <label for="clock_format">Format</label>
+            <select id="clock_format">
+              <option value="12">12-hour (10:11AM)</option>
+              <option value="24">24-hour</option>
+            </select>
+          </div>
+          <div>
+            <label for="timezone">Timezone</label>
+            <input id="timezone" type="text" list="tz-list" placeholder="America/Chicago" />
+            <datalist id="tz-list">
+              <option value="America/Chicago"><option value="America/New_York"><option value="America/Denver">
+              <option value="America/Los_Angeles"><option value="America/Phoenix"><option value="Pacific/Honolulu">
+              <option value="UTC"><option value="Europe/London"><option value="Europe/Paris">
+            </datalist>
+          </div>
+        </div>
+      </section>
+
+      <section class="card">
+        <h2>Calendars</h2>
+        <p class="sub">Paste a secret iCal URL, or a file path on the Pi such as calendars/family.ics.</p>
+        <div id="calendars"></div>
+        <button type="button" class="secondary" id="add-cal">Add calendar</button>
+      </section>
+
+      <section class="card">
+        <h2>Photos</h2>
+        <p class="sub">Mix a local folder with Google Photos <em>shared album</em> links
+          (<code>photos.app.goo.gl/…</code> or <code>photos.google.com/share/…</code>).
+          Google’s Library API can no longer read personal libraries (since March 2025),
+          so a share link is the supported method. In Google Photos, open the album →
+          Share → “Create link”.</p>
+        <div id="photo-sources"></div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px">
+          <button type="button" class="secondary" id="add-folder">Add local folder</button>
+          <button type="button" class="secondary" id="add-album">Add Google Photos album</button>
+        </div>
+        <div class="row">
+          <div>
+            <label for="photo_folder">Upload folder on the Pi</label>
+            <input id="photo_folder" type="text" />
+          </div>
+          <div>
+            <label for="photo_interval">Slideshow interval (seconds)</label>
+            <input id="photo_interval" type="number" min="5" />
+          </div>
+        </div>
+        <div class="row">
+          <div>
+            <label for="album_refresh">Album list refresh (seconds)</label>
+            <input id="album_refresh" type="number" min="60" />
+          </div>
+          <div style="display:flex;align-items:center;gap:8px;padding-top:22px">
+            <input id="cache_images" type="checkbox" />
+            <label for="cache_images" style="margin:0">Cache album images on the Pi (works offline briefly)</label>
+          </div>
+        </div>
+        <div class="label">Upload from this phone or computer</div>
+        <input id="photo_files" type="file" accept="image/*" multiple />
+        <div class="photos" id="photo-grid"></div>
+      </section>
+
+      <section class="card">
+        <h2>Weather</h2>
+        <label for="city">Search for a city</label>
+        <div style="display:flex;gap:8px">
+          <input id="city" type="text" placeholder="City name" style="flex:1" />
+          <button type="button" class="secondary" id="city-search">Search</button>
+        </div>
+        <ul id="geo-results"></ul>
+        <div class="row3">
+          <div>
+            <label for="location_name">Label</label>
+            <input id="location_name" type="text" />
+          </div>
+          <div>
+            <label for="latitude">Latitude</label>
+            <input id="latitude" type="number" step="0.0001" />
+          </div>
+          <div>
+            <label for="longitude">Longitude</label>
+            <input id="longitude" type="number" step="0.0001" />
+          </div>
+        </div>
+        <label for="units">Units</label>
+        <select id="units">
+          <option value="F">Fahrenheit</option>
+          <option value="C">Celsius</option>
+        </select>
+      </section>
+
+      <section class="card">
+        <h2>Stocks</h2>
+        <label for="tickers">Tickers (comma-separated, Yahoo style)</label>
+        <input id="tickers" type="text" placeholder="MRGE, AAPL" />
+      </section>
+
+      <section class="card">
+        <h2>Market open trigger</h2>
+        <p class="sub">Optional weekday 9:30 AM Eastern POST to the paper-trading
+          dashboard. It ships disabled: the installer does not turn the timer on,
+          and this checkbox only sets the <code>greenline_trigger.enabled</code>
+          config flag. To arm it later, create a root-only secret at
+          <code>/etc/greenline/secret</code> (directory mode 700, file mode 600;
+          never put the token in a chat or a command line), then run
+          <code>sudo systemctl enable --now greenline-trigger.timer</code>.
+          Test with <code>sudo greenline-trigger --test</code> (checks that the
+          secret file exists, the host responds to GET, and the clock is NTP
+          synced — it does not place a trade). The endpoint may 404 until it is
+          built; that is expected.</p>
+        <div class="checks">
+          <label><input type="checkbox" id="greenline_enabled" /> Enable the 9:30 AM ET trigger (config flag)</label>
+        </div>
+      </section>
+
+      <section class="card">
+        <h2>Refresh intervals</h2>
+        <div class="row">
+          <div><label for="r_cal">Calendar (seconds)</label><input id="r_cal" type="number" min="30" /></div>
+          <div><label for="r_wx">Weather (seconds)</label><input id="r_wx" type="number" min="30" /></div>
+        </div>
+        <div class="row">
+          <div><label for="r_st">Stocks (seconds)</label><input id="r_st" type="number" min="30" /></div>
+          <div><label for="r_ph">Photo list (seconds)</label><input id="r_ph" type="number" min="15" /></div>
+        </div>
+      </section>
+
+      <section class="card" id="update-card">
+        <h2>Software update <span id="upd-badge" class="badge" hidden></span></h2>
+        <p class="sub" id="upd-version">Version …</p>
+        <p class="sub">Updates come from the GitHub releases of <code id="upd-repo"></code>.
+          Your settings, photos, calendars and cache are never touched, a copy of the
+          current version is kept for roll back, and a new version that fails its
+          health check is rolled back automatically. Nothing updates on its own.</p>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;margin:10px 0">
+          <button type="button" class="secondary" id="upd-check">Check for updates</button>
+          <button type="button" id="upd-install" hidden>Install update</button>
+          <button type="button" class="secondary" id="upd-rollback" hidden>Roll back to previous version</button>
+        </div>
+        <div id="upd-latest" class="sub" hidden></div>
+        <pre id="upd-notes" class="notes" hidden></pre>
+        <progress id="upd-progress" max="100" value="0" hidden style="width:100%"></progress>
+        <div id="upd-msg" class="src-status"></div>
+        <pre id="upd-log" class="notes" hidden></pre>
+      </section>
+
+      <section class="card">
+        <h2>Server</h2>
+        <div class="row">
+          <div><label for="port">Port</label><input id="port" type="number" min="1" max="65535" /></div>
+          <div><label for="bind">Bind address</label><input id="bind" type="text" /></div>
+        </div>
+        <p class="sub">Changing port or bind requires restarting the pi-dashboard service to take effect.</p>
+        <label for="new_password">Settings password (optional)</label>
+        <input id="new_password" type="password" autocomplete="new-password" placeholder="Leave blank to keep the current password" />
+        <label><input type="checkbox" id="clear_password" /> Remove password</label>
+      </section>
+    </div>
+    <div class="bar">
+      <div class="status" id="status"></div>
+      <button type="button" class="secondary" id="reload">Reload</button>
+      <button type="button" id="save">Save changes</button>
+    </div>
+  </div>
+  <script>
+    const $ = (id) => document.getElementById(id);
+    let cfg = null;
+
+    async function api(url, opts) {
+      const res = await fetch(url, Object.assign({ cache: "no-store" }, opts || {}));
+      const data = await res.json().catch(() => ({}));
+      if (res.status === 401) throw Object.assign(new Error("unauthorized"), { auth: true, data });
+      if (!res.ok || data.ok === false) throw new Error(data.error || (url + " " + res.status));
+      return data;
+    }
+
+    function addCalRow(cal) {
+      const wrap = $("calendars");
+      const row = document.createElement("div");
+      row.className = "cal-row";
+      row.innerHTML = `
+        <div><label>Name</label><input class="c-name" type="text" value="" /></div>
+        <div><label>ICS URL or file</label><input class="c-url" type="text" value="" /></div>
+        <div><label>Color</label><input class="c-color" type="color" value="#89a8d4" /></div>
+        <button type="button" class="danger c-del">Remove</button>`;
+      row.querySelector(".c-name").value = (cal && cal.name) || "";
+      row.querySelector(".c-url").value = (cal && cal.url) || "";
+      row.querySelector(".c-color").value = (cal && cal.color) || "#89a8d4";
+      row.querySelector(".c-del").addEventListener("click", () => row.remove());
+      wrap.appendChild(row);
+    }
+
+    function addSourceRow(src) {
+      src = src || {};
+      const typ = src.type === "google_shared_album" ? "google_shared_album" : "local";
+      const row = document.createElement("div");
+      row.className = "src-row";
+      row.innerHTML = `
+        <div class="src-fields">
+          <div>
+            <label>Name</label>
+            <input class="s-name" type="text" />
+          </div>
+          <div>
+            <label>Source</label>
+            <select class="s-type">
+              <option value="local">Local folder</option>
+              <option value="google_shared_album">Google Photos shared album</option>
+            </select>
+          </div>
+          <div class="src-span s-folder-wrap">
+            <label>Folder on the Pi</label>
+            <input class="s-folder" type="text" placeholder="photos" />
+          </div>
+          <div class="src-span s-url-wrap">
+            <label>Shared album link</label>
+            <input class="s-url" type="url" placeholder="https://photos.app.goo.gl/…" />
+          </div>
+        </div>
+        <div class="src-actions">
+          <button type="button" class="secondary s-test">Test album</button>
+          <button type="button" class="danger s-del">Remove</button>
+          <div class="src-status"></div>
+        </div>`;
+      row.querySelector(".s-name").value = src.name || (typ === "local" ? "Local" : "Google Photos");
+      row.querySelector(".s-type").value = typ;
+      row.querySelector(".s-folder").value = src.folder || $("photo_folder").value || "photos";
+      row.querySelector(".s-url").value = src.url || "";
+      const sync = () => {
+        const isLocal = row.querySelector(".s-type").value === "local";
+        row.querySelector(".s-folder-wrap").style.display = isLocal ? "" : "none";
+        row.querySelector(".s-url-wrap").style.display = isLocal ? "none" : "";
+        row.querySelector(".s-test").style.display = isLocal ? "none" : "";
+      };
+      row.querySelector(".s-type").addEventListener("change", sync);
+      row.querySelector(".s-del").addEventListener("click", () => row.remove());
+      row.querySelector(".s-test").addEventListener("click", async () => {
+        const status = row.querySelector(".src-status");
+        const url = row.querySelector(".s-url").value.trim();
+        status.className = "src-status";
+        status.textContent = "Checking…";
+        try {
+          const data = await api("/api/photos/test", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ url }),
+          });
+          const title = data.title ? " in “" + data.title + "”" : "";
+          status.className = "src-status ok";
+          status.textContent = (data.count || 0) + " photo" + (data.count === 1 ? "" : "s") + title;
+          if (data.title && !row.querySelector(".s-name").value.trim()) {
+            row.querySelector(".s-name").value = data.title;
+          }
+        } catch (e) {
+          status.className = "src-status err";
+          status.textContent = e.message;
+        }
+      });
+      sync();
+      $("photo-sources").appendChild(row);
+    }
+
+    function fillSources(photos) {
+      $("photo-sources").innerHTML = "";
+      const sources = (photos && photos.sources) || [];
+      if (sources.length) sources.forEach(addSourceRow);
+      else addSourceRow({ type: "local", name: "Local", folder: (photos && photos.folder) || "photos" });
+    }
+
+    async function loadPhotos() {
+      const data = await api("/api/photos");
+      const grid = $("photo-grid");
+      const items = data.photos || [];
+      grid.innerHTML = items.map((p) => {
+        const local = (p.source_type || "local") === "local";
+        const cap = p.source ? `<figcaption>${p.source}</figcaption>` : "";
+        const del = local ? `<button type="button" data-name="${p.name}">Delete</button>` : "";
+        return `<figure><img src="${p.url}" alt="">${cap}${del}</figure>`;
+      }).join("") || "<p class='sub'>No photos yet. Add a folder or a shared album, or upload below.</p>";
+      grid.querySelectorAll("button[data-name]").forEach((btn) => {
+        btn.addEventListener("click", async () => {
+          if (!confirm("Delete " + btn.dataset.name + "?")) return;
+          try {
+            await api("/api/photos/" + encodeURIComponent(btn.dataset.name), { method: "DELETE" });
+            loadPhotos();
+            setStatus("Photo deleted.", "ok");
+          } catch (e) { setStatus(e.message, "err"); }
+        });
+      });
+    }
+
+    function fillForm(c) {
+      cfg = c;
+      const L = c.layout || {};
+      $("theme").value = L.theme || "chalkboard";
+      $("font").value = (L.font === "system") ? "system" : "Architects Daughter";
+      $("calendar_weeks").value = L.calendar_weeks || 4;
+      $("week_start").value = (L.week_start || "sunday");
+      $("left_width").value = L.left_column_width_percent || 30;
+      $("photo_fit").value = L.photo_fit || "cover";
+      $("stocks_position").value = L.stocks_position || "under_clock";
+      document.querySelectorAll("#show-panels input").forEach((box) => {
+        const on = (L.show || {})[box.dataset.panel];
+        box.checked = on !== false;
+      });
+      $("clock_format").value = String(c.clock_format || "12");
+      $("timezone").value = c.timezone || "America/Chicago";
+      $("calendars").innerHTML = "";
+      (c.calendars || []).forEach(addCalRow);
+      if (!(c.calendars || []).length) addCalRow({});
+      $("photo_folder").value = (c.photos || {}).folder || "photos";
+      $("photo_interval").value = (c.photos || {}).interval_seconds || 30;
+      $("album_refresh").value = (c.photos || {}).album_refresh_seconds || 3600;
+      $("cache_images").checked = (c.photos || {}).cache_images !== false;
+      fillSources(c.photos || {});
+      const w = c.weather || {};
+      $("location_name").value = w.location_name || "";
+      $("latitude").value = w.latitude || "";
+      $("longitude").value = w.longitude || "";
+      $("units").value = (w.units || "F").toUpperCase() === "C" ? "C" : "F";
+      $("tickers").value = ((c.stocks || {}).tickers || []).join(", ");
+      const r = c.refresh || {};
+      $("r_cal").value = r.calendar_seconds || 900;
+      $("r_wx").value = r.weather_seconds || 900;
+      $("r_st").value = r.stocks_seconds || 300;
+      $("r_ph").value = r.photos_seconds || 60;
+      $("port").value = c.port || 8080;
+      $("bind").value = c.bind || "0.0.0.0";
+      $("greenline_enabled").checked = !!((c.greenline_trigger || {}).enabled);
+      $("new_password").value = "";
+      $("clear_password").checked = false;
+    }
+
+    function collect() {
+      const show = {};
+      document.querySelectorAll("#show-panels input").forEach((box) => { show[box.dataset.panel] = box.checked; });
+      const calendars = [...document.querySelectorAll(".cal-row")].map((row) => ({
+        name: row.querySelector(".c-name").value.trim(),
+        url: row.querySelector(".c-url").value.trim(),
+        color: row.querySelector(".c-color").value,
+      })).filter((c) => c.url);
+      const tickers = $("tickers").value.split(",").map((s) => s.trim()).filter(Boolean);
+      const out = JSON.parse(JSON.stringify(cfg || {}));
+      out.port = Number($("port").value || 8080);
+      out.bind = $("bind").value.trim() || "0.0.0.0";
+      out.timezone = $("timezone").value.trim() || "America/Chicago";
+      out.clock_format = $("clock_format").value;
+      out.calendars = calendars;
+      const sources = [...document.querySelectorAll(".src-row")].map((row) => {
+        const typ = row.querySelector(".s-type").value;
+        const name = row.querySelector(".s-name").value.trim();
+        if (typ === "local") {
+          return { type: "local", name: name || "Local", folder: row.querySelector(".s-folder").value.trim() || $("photo_folder").value.trim() || "photos" };
+        }
+        return { type: "google_shared_album", name: name || "Google Photos", url: row.querySelector(".s-url").value.trim() };
+      }).filter((s) => s.type === "local" ? s.folder : s.url);
+      out.photos = {
+        folder: $("photo_folder").value.trim() || "photos",
+        interval_seconds: Number($("photo_interval").value || 30),
+        cache_images: $("cache_images").checked,
+        cache_folder: ((cfg || {}).photos || {}).cache_folder || "cache/google-photos",
+        album_refresh_seconds: Number($("album_refresh").value || 3600),
+        image_size: ((cfg || {}).photos || {}).image_size || "w1920-h1080",
+        sources,
+      };
+      out.weather = {
+        latitude: Number($("latitude").value),
+        longitude: Number($("longitude").value),
+        location_name: $("location_name").value.trim(),
+        units: $("units").value,
+      };
+      out.stocks = { tickers };
+      out.refresh = {
+        calendar_seconds: Number($("r_cal").value || 900),
+        weather_seconds: Number($("r_wx").value || 900),
+        stocks_seconds: Number($("r_st").value || 300),
+        photos_seconds: Number($("r_ph").value || 60),
+      };
+      out.layout = {
+        theme: $("theme").value,
+        font: $("font").value,
+        show,
+        calendar_weeks: Number($("calendar_weeks").value || 4),
+        week_start: $("week_start").value,
+        left_column_width_percent: Number($("left_width").value || 30),
+        photo_fit: $("photo_fit").value,
+        stocks_position: $("stocks_position").value,
+      };
+      out.greenline_trigger = { enabled: $("greenline_enabled").checked };
+      if ($("clear_password").checked) out.settings_password = "";
+      else if ($("new_password").value) out.settings_password = $("new_password").value;
+      else out.settings_password = "********";
+      return out;
+    }
+
+    function setStatus(msg, cls) {
+      const el = $("status");
+      if (!el) return;
+      el.textContent = msg || "";
+      el.className = "status" + (cls ? " " + cls : "");
+    }
+
+    async function showSettings() {
+      const data = await api("/api/settings");
+      fillForm(data.config);
+      $("login").hidden = true;
+      $("app").hidden = false;
+      await loadPhotos();
+      updRefresh().then((d) => { if (d.running) { upd.startVersion = d.version; updPoll(); } }).catch(() => {});
+    }
+
+    async function boot() {
+      const auth = await api("/api/auth");
+      if (auth.auth_required && !auth.authorized) {
+        $("login").hidden = false;
+        $("app").hidden = true;
+        return;
+      }
+      await showSettings();
+    }
+
+    $("login-btn").addEventListener("click", async () => {
+      try {
+        await api("/api/login", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ password: $("password").value }) });
+        $("login-err").textContent = "";
+        await showSettings();
+      } catch (e) {
+        $("login-err").textContent = "Wrong password.";
+        $("login-err").style.color = "#f0a0a4";
+      }
+    });
+    $("password").addEventListener("keydown", (e) => { if (e.key === "Enter") $("login-btn").click(); });
+    $("add-folder").addEventListener("click", () => addSourceRow({ type: "local", name: "Local", folder: $("photo_folder").value || "photos" }));
+    $("add-album").addEventListener("click", () => addSourceRow({ type: "google_shared_album", name: "Google Photos", url: "" }));
+    $("add-cal").addEventListener("click", () => addCalRow({ color: "#89a8d4" }));
+    $("reload").addEventListener("click", () => boot().catch((e) => setStatus(e.message, "err")));
+    $("save").addEventListener("click", async () => {
+      setStatus("Saving…");
+      try {
+        const data = await api("/api/config", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ config: collect() }),
+        });
+        fillForm(data.config);
+        setStatus("Saved. The dashboard will refresh within a few seconds.", "ok");
+      } catch (e) {
+        setStatus(e.message, "err");
+      }
+    });
+    $("city-search").addEventListener("click", searchCity);
+    $("city").addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); searchCity(); } });
+    async function searchCity() {
+      const q = $("city").value.trim();
+      if (q.length < 2) return;
+      try {
+        const data = await api("/api/geocode?q=" + encodeURIComponent(q));
+        const ul = $("geo-results");
+        ul.innerHTML = (data.results || []).map((r, i) => `<li data-i="${i}">${r.label}</li>`).join("") || "<li>No matches</li>";
+        (data.results || []).forEach((r, i) => {
+          ul.querySelector(`li[data-i="${i}"]`)?.addEventListener("click", () => {
+            $("location_name").value = r.name || "";
+            $("latitude").value = r.latitude;
+            $("longitude").value = r.longitude;
+            if (r.timezone) $("timezone").value = r.timezone;
+            ul.innerHTML = "";
+          });
+        });
+      } catch (e) { setStatus(e.message, "err"); }
+    }
+    $("photo_files").addEventListener("change", async (e) => {
+      const files = [...e.target.files];
+      if (!files.length) return;
+      const body = new FormData();
+      files.forEach((f) => body.append("photos", f, f.name));
+      setStatus("Uploading…");
+      try {
+        const res = await fetch("/api/photos", { method: "POST", body });
+        const data = await res.json();
+        if (!res.ok || data.ok === false) throw new Error(data.error || "upload failed");
+        setStatus((data.uploaded || []).length + " photo(s) uploaded.", "ok");
+        e.target.value = "";
+        await loadPhotos();
+      } catch (err) { setStatus(err.message, "err"); }
+    });
+    // ---- Software update ----
+    const upd = { timer: null, startVersion: null, wasRunning: false };
+    function updPost(kind) {
+      return api("/api/update/" + kind, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "X-Requested-With": "PiDashboard" },
+        body: "{}",
+      });
+    }
+    function renderUpdate(d) {
+      $("upd-version").textContent = "Current version: " + d.version;
+      $("upd-repo").textContent = d.repo || "";
+      const st = d.status || {};
+      const running = !!d.running;
+      const latest = d.last_check && d.last_check.latest;
+      $("upd-badge").hidden = !d.update_available;
+      if (d.update_available) $("upd-badge").textContent = "Update available: " + d.latest_version;
+      $("upd-latest").hidden = !latest;
+      $("upd-notes").hidden = !(latest && latest.notes);
+      if (latest) {
+        const when = d.last_check.checked_at ? new Date(d.last_check.checked_at * 1000).toLocaleString() : "";
+        $("upd-latest").textContent = "Latest release: " + latest.version +
+          (d.update_available ? " (newer than yours)" : " (you are up to date)") + (when ? " · checked " + when : "");
+        $("upd-notes").textContent = latest.notes || "";
+      }
+      $("upd-install").hidden = !(d.update_available && !running);
+      $("upd-install").textContent = "Install update" + (d.latest_version ? " " + d.latest_version : "");
+      $("upd-rollback").hidden = !(d.rollback_available && !running);
+      $("upd-rollback").textContent = "Roll back to " + (d.previous_version || "previous version");
+      $("upd-check").disabled = running;
+      const showProgress = running || st.state === "done" || st.state === "failed" || st.state === "rolled_back";
+      $("upd-progress").hidden = !running;
+      $("upd-progress").value = st.percent || 0;
+      let msg = st.message || "";
+      if (!d.helper_installed) msg = "One-click install needs the update helper. Run ./install.sh once on the Pi (see the README).";
+      const el = $("upd-msg");
+      el.textContent = msg;
+      el.className = "src-status" + (st.state === "done" ? " ok" : (st.state === "failed" || st.state === "rolled_back") ? " err" : "");
+      const notices = (st.notices || []).join(" ");
+      if (st.state === "done" && notices) el.textContent += " " + notices;
+      const log = (st.log || []).join("\n");
+      $("upd-log").hidden = !(showProgress && log);
+      $("upd-log").textContent = log;
+    }
+    async function updRefresh() {
+      const d = await api("/api/update/status");
+      renderUpdate(d);
+      return d;
+    }
+    function updPoll() {
+      if (upd.timer) return;
+      upd.wasRunning = true;
+      upd.timer = setInterval(async () => {
+        try {
+          const d = await updRefresh();
+          if (!d.running) {
+            clearInterval(upd.timer); upd.timer = null;
+            if (d.status && d.status.state === "done" && d.version !== upd.startVersion) {
+              $("upd-msg").textContent = "Updated to " + d.version + ". Reloading…";
+              setTimeout(() => location.reload(), 1500);
+            }
+          }
+        } catch (e) {
+          if (e.auth) {
+            clearInterval(upd.timer); upd.timer = null;
+            $("upd-msg").textContent = "The dashboard restarted. Reloading…";
+            setTimeout(() => location.reload(), 1500);
+            return;
+          }
+          $("upd-msg").textContent = "Restarting… reconnecting";
+          $("upd-msg").className = "src-status";
+        }
+      }, 1500);
+    }
+    $("upd-check").addEventListener("click", async () => {
+      $("upd-msg").textContent = "Checking GitHub…";
+      try { renderUpdate(await updPost("check")); if (!$("upd-msg").textContent || $("upd-msg").textContent === "Checking GitHub…") $("upd-msg").textContent = ""; }
+      catch (e) { $("upd-msg").textContent = e.message; $("upd-msg").className = "src-status err"; }
+    });
+    async function updStart(kind, question) {
+      if (!confirm(question)) return;
+      try {
+        const before = await api("/api/update/status");
+        upd.startVersion = before.version;
+        renderUpdate(await updPost(kind));
+        updPoll();
+      } catch (e) { $("upd-msg").textContent = e.message; $("upd-msg").className = "src-status err"; }
+    }
+    $("upd-install").addEventListener("click", () => updStart("install", "Install the update now? The dashboard will restart for a few seconds."));
+    $("upd-rollback").addEventListener("click", () => updStart("rollback", "Go back to the previous version? The dashboard will restart."));
+
+    boot().catch((e) => {
+      $("login").hidden = false;
+      $("login-err").textContent = e.message;
+    });
+  </script>
+</body>
+</html>

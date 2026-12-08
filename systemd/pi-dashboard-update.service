@@ -1,0 +1,15 @@
+[Unit]
+Description=Pi Dashboard self-update runner (started on demand, never enabled)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=__USER__
+Group=__GROUP__
+WorkingDirectory=__APPDIR__
+ExecStart=__PYTHON__ __APPDIR__/updater.py run --app-dir __APPDIR__
+Environment=PYTHONUNBUFFERED=1
+TimeoutStartSec=900
+# Deliberately no NoNewPrivileges: the runner uses the sudoers-limited helper
+# to refresh the unit files and restart the dashboard service.

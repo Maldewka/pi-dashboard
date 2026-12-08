@@ -1,0 +1,24 @@
+# Personal settings and data: never commit these (only config.example.json is tracked)
+config.json
+config.json.bak
+config.json.tmp
+cache/
+photos/*
+!photos/.gitkeep
+calendars/*
+!calendars/.gitkeep
+screenshots/
+
+# Updater state, backups and build output
+.pi-dashboard-update/
+*.prev
+dist/
+*.zip
+
+# Python / editor noise
+__pycache__/
+*.pyc
+.venv/
+.idea/
+.vscode/
+.DS_Store

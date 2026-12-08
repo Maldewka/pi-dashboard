@@ -1,0 +1,4 @@
+# Keep repo-only files out of the release zip and GitHub's source zipball.
+scripts/ export-ignore
+.gitignore export-ignore
+.gitattributes export-ignore

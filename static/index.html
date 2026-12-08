@@ -1,0 +1,836 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="color-scheme" content="dark" />
+  <title>Pi Dashboard</title>
+  <style>
+    @font-face {
+      font-family: "Architects Daughter";
+      src: url("/static/fonts/ArchitectsDaughter-Regular.ttf") format("truetype");
+      font-weight: 400;
+      font-style: normal;
+      font-display: block;
+    }
+    :root {
+      --left-width: 30%;
+      --ui-font: "Architects Daughter", "Segoe UI", "Noto Sans", cursive, sans-serif;
+      --text: #eef3f8;
+      --muted: rgba(238, 243, 248, 0.72);
+      --faint: rgba(238, 243, 248, 0.42);
+      --accent: #9eb9dc;
+      --chip: rgba(137, 168, 212, 0.48);
+      --line: rgba(210, 225, 245, 0.32);
+      --up: #8fd4b4;
+      --down: #f0a0a4;
+      --glass: rgba(10, 12, 16, 0.55);
+      --glass-border: rgba(255, 255, 255, 0.10);
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body {
+      height: 100%;
+      background: #070b14;
+      color: var(--text);
+      overflow: hidden;
+      cursor: none;
+    }
+    body.mouse, body.mouse * { cursor: default; }
+    body.theme-chalkboard {
+      font-family: var(--ui-font);
+      text-transform: uppercase;
+      background: #15243c url("/static/chalkboard.jpg") center / cover no-repeat;
+      letter-spacing: 0.02em;
+    }
+    #app {
+      position: relative;
+      z-index: 2;
+      height: 100vh;
+      height: 100dvh;
+      display: grid;
+      grid-template-columns: var(--left-width) 1fr;
+      grid-template-rows: 1fr auto;
+      grid-template-areas:
+        "left calendar"
+        "left calendar";
+      padding: 18px 28px 20px 26px;
+      gap: 8px 26px;
+    }
+    body.hide-calendar #app {
+      grid-template-columns: minmax(320px, 520px);
+      justify-content: start;
+    }
+    body.hide-calendar #calendar-panel { display: none; }
+    body.hide-clock #clock-block { display: none; }
+    body.hide-photo #photo-frame { display: none; }
+    body.hide-weather #weather { display: none; }
+    body.hide-stocks .stocks-slot { display: none !important; }
+
+    #left {
+      grid-area: left;
+      display: flex;
+      flex-direction: column;
+      min-width: 0;
+      min-height: 0;
+      padding-top: 6px;
+    }
+    #time-row {
+      display: flex;
+      align-items: baseline;
+      line-height: 0.85;
+      white-space: nowrap;
+    }
+    body.theme-chalkboard #time {
+      font-size: clamp(64px, 7.6vw, 118px);
+      font-weight: 400;
+      letter-spacing: 0.01em;
+    }
+    body.theme-chalkboard #ampm {
+      font-size: clamp(34px, 3.8vw, 62px);
+      margin-left: 2px;
+    }
+    body.theme-chalkboard #date { display: none; }
+
+    .stocks-slot { display: none; }
+    body.pos-under_clock #stocks-under-clock,
+    body.pos-under_weather #stocks-under-weather,
+    body.pos-left_bottom #stocks-left-bottom,
+    body.pos-bottom #stocks-bottom { display: flex; }
+
+    #stocks-under-clock, #stocks-under-weather, #stocks-left-bottom {
+      align-items: baseline;
+      gap: 14px;
+      flex-wrap: wrap;
+      min-height: 1.2em;
+    }
+    body.theme-chalkboard .quotes-label {
+      color: #6ea8e0;
+      font-size: 13px;
+      letter-spacing: 0.06em;
+      text-transform: none;
+      margin-right: 4px;
+    }
+    body.theme-chalkboard .quote-line {
+      display: flex;
+      gap: 8px;
+      align-items: baseline;
+      font-size: 14px;
+    }
+    body.theme-chalkboard .quote-line .sym { color: var(--muted); }
+    body.theme-chalkboard .quote-line .px { color: var(--text); }
+    body.theme-chalkboard .quote-line.up .chg { color: var(--up); }
+    body.theme-chalkboard .quote-line.down .chg { color: var(--down); }
+    body.theme-chalkboard .quote-line.flat .chg { color: var(--muted); }
+
+    #photo-frame {
+      position: relative;
+      flex: 1 1 auto;
+      min-height: 180px;
+      margin: 14px 0 18px;
+      overflow: hidden;
+      background: #0a0e16;
+      box-shadow: 0 0 0 1px rgba(255,255,255,0.28), 0 10px 28px rgba(0,0,0,0.35);
+    }
+    #slides, #slides .slide {
+      position: absolute;
+      inset: 0;
+    }
+    #slides .slide {
+      background: center / cover no-repeat;
+      opacity: 0;
+      transition: opacity 1s ease;
+    }
+    body.fit-contain #slides .slide { background-size: contain; background-color: #0a0e16; }
+    #slides .slide.on { opacity: 1; }
+
+    #weather { flex: 0 0 auto; padding-bottom: 4px; }
+    body.theme-chalkboard #wx-now {
+      display: grid;
+      grid-template-columns: auto 1fr;
+      gap: 10px 16px;
+      align-items: start;
+    }
+    body.theme-chalkboard #wx-current { min-width: 0; }
+    body.theme-chalkboard #wx-temp-row {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+    body.theme-chalkboard #wx-temp {
+      font-size: clamp(56px, 5.6vw, 92px);
+      line-height: 0.85;
+      font-variant-numeric: tabular-nums;
+    }
+    body.theme-chalkboard #wx-feel,
+    body.theme-chalkboard #wx-cond {
+      font-size: clamp(16px, 1.35vw, 22px);
+      color: var(--muted);
+      margin-top: 4px;
+    }
+    body.theme-chalkboard #wx-days {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 4px 8px;
+      text-align: center;
+      align-self: end;
+      padding-top: 4px;
+    }
+    body.theme-chalkboard .wx-day .d {
+      font-size: 15px;
+      letter-spacing: 0.08em;
+      color: var(--muted);
+    }
+    body.theme-chalkboard .wx-day .icon { margin: 4px auto; height: 28px; }
+    body.theme-chalkboard .wx-day .pop {
+      font-size: 14px;
+      color: var(--muted);
+    }
+    body.theme-chalkboard .wx-day .hl { font-size: 18px; }
+    body.theme-chalkboard .wx-day .lo { font-size: 16px; color: var(--muted); }
+    .drop { display: inline-block; width: 9px; height: 12px; margin-right: 3px; vertical-align: -1px; }
+
+    #calendar-panel {
+      grid-area: calendar;
+      min-width: 0;
+      min-height: 0;
+      display: flex;
+      flex-direction: column;
+      padding: 8px 4px 4px 8px;
+    }
+    #cal-headers {
+      display: grid;
+      grid-template-columns: repeat(7, 1fr);
+      padding: 0 4px 10px;
+    }
+    #cal-headers span {
+      text-align: left;
+      padding-left: 6px;
+      font-size: clamp(16px, 1.5vw, 24px);
+      letter-spacing: 0.14em;
+      color: var(--text);
+    }
+    #cal-grid {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      min-height: 0;
+    }
+    .week {
+      flex: 1;
+      min-height: 0;
+      display: grid;
+      grid-template-columns: repeat(7, 1fr);
+      grid-template-rows: auto 1px 1fr;
+    }
+    .week .num {
+      grid-row: 1;
+      display: flex;
+      align-items: flex-end;
+      padding: 2px 8px 8px;
+      font-size: clamp(22px, 2.05vw, 34px);
+      letter-spacing: 0.04em;
+      line-height: 1;
+    }
+    .week .num .mon {
+      margin-right: 0.35em;
+      font-size: 0.86em;
+    }
+    .week .num.today .circ {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      min-width: 1.45em;
+      height: 1.45em;
+      border: 2px solid rgba(210, 230, 255, 0.9);
+      border-radius: 50%;
+      padding: 0 2px;
+    }
+    .week .rule {
+      grid-row: 2;
+      grid-column: 1 / -1;
+      background: var(--line);
+      height: 1px;
+    }
+    .week .evs {
+      grid-row: 3;
+      min-height: 0;
+      overflow: hidden;
+      padding: 8px 6px 10px;
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+    }
+    .chip {
+      background: var(--chip);
+      color: #fff;
+      padding: 5px 8px 4px;
+      border-radius: 4px;
+      font-size: clamp(13px, 1.05vw, 17px);
+      line-height: 1.2;
+      overflow: hidden;
+      box-shadow: 0 1px 0 rgba(0,0,0,0.15);
+    }
+    .chip .when { display: block; opacity: 0.9; font-size: 0.92em; }
+
+    #agenda { display: none; }
+    #stocks-bottom {
+      display: none;
+      grid-area: unset;
+    }
+
+    svg.wx { fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+    .empty, .error { color: var(--muted); font-size: 15px; }
+    .error { color: #f0a0a4; }
+
+    /* ---- Glass theme (previous layout) ---- */
+    body.theme-glass {
+      font-family: "Noto Sans", "Piboto", "DejaVu Sans", "Segoe UI", "Helvetica Neue", sans-serif;
+      text-transform: none;
+      background: #07080a;
+    }
+    body.theme-glass #app {
+      grid-template-columns: minmax(380px, 0.92fr) 1fr minmax(340px, 0.78fr);
+      grid-template-rows: auto 1fr auto;
+      grid-template-areas:
+        "clock spacer weather"
+        "agenda photo weather"
+        "stocks stocks stocks";
+      padding: 36px 42px 28px;
+      gap: 22px;
+    }
+    body.theme-glass.hide-calendar #app {
+      grid-template-columns: minmax(380px, 0.92fr) 1fr minmax(340px, 0.78fr);
+    }
+    body.theme-glass #left {
+      display: contents;
+    }
+    body.theme-glass #clock-block { grid-area: clock; align-self: start; }
+    body.theme-glass #time { font-size: clamp(72px, 9vw, 148px); font-weight: 640; letter-spacing: -0.05em; font-variant-numeric: tabular-nums; }
+    body.theme-glass #ampm { font-size: clamp(20px, 2vw, 32px); color: var(--muted); font-weight: 600; margin-left: 8px; }
+    body.theme-glass #date { margin-top: 8px; font-size: clamp(20px, 2.1vw, 34px); color: var(--muted); display: block; }
+    body.theme-glass #photo-frame {
+      position: fixed; inset: 0; z-index: 0; margin: 0; border: 0; box-shadow: none; background: #07080a;
+      flex: none;
+    }
+    body.theme-glass #vignette {
+      position: fixed; inset: 0; z-index: 1; pointer-events: none;
+      background:
+        linear-gradient(180deg, rgba(0,0,0,0.52) 0%, rgba(0,0,0,0.12) 22%, rgba(0,0,0,0.08) 58%, rgba(0,0,0,0.62) 100%),
+        linear-gradient(90deg, rgba(0,0,0,0.50) 0%, rgba(0,0,0,0.08) 34%, rgba(0,0,0,0.08) 70%, rgba(0,0,0,0.28) 100%);
+    }
+    body.theme-glass #weather, body.theme-glass #agenda, body.theme-glass #stocks-bottom,
+    body.theme-glass #stocks-under-clock, body.theme-glass #stocks-under-weather, body.theme-glass #stocks-left-bottom {
+      background: var(--glass);
+      border: 1px solid var(--glass-border);
+      border-radius: 22px;
+      backdrop-filter: blur(18px) saturate(1.2);
+      -webkit-backdrop-filter: blur(18px) saturate(1.2);
+      box-shadow: 0 18px 50px rgba(0,0,0,0.35);
+    }
+    body.theme-glass #weather { grid-area: weather; align-self: start; padding: 22px 24px 18px; }
+    body.theme-glass #calendar-panel { grid-area: agenda; min-height: 0; padding: 0; }
+    body.theme-glass #cal-headers, body.theme-glass #cal-grid { display: none; }
+    body.theme-glass #agenda {
+      display: flex; flex-direction: column; min-height: 0; max-height: 100%;
+      overflow: hidden; padding: 20px; height: 100%;
+    }
+    body.theme-glass.pos-bottom #stocks-bottom {
+      display: flex; grid-area: stocks; gap: 12px; padding: 14px 16px;
+    }
+    body.theme-glass.pos-under_clock #stocks-under-clock,
+    body.theme-glass.pos-under_weather #stocks-under-weather,
+    body.theme-glass.pos-left_bottom #stocks-left-bottom {
+      display: flex; gap: 16px; padding: 10px 14px; margin-top: 10px;
+    }
+    body.theme-glass #wx-now { display: flex; justify-content: space-between; gap: 12px; }
+    body.theme-glass #wx-temp { font-size: clamp(56px, 5.4vw, 92px); font-weight: 640; letter-spacing: -0.04em; line-height: 0.9; }
+    body.theme-glass #wx-temp span { font-size: 0.42em; color: var(--muted); }
+    body.theme-glass #wx-feel, body.theme-glass #wx-loc { color: var(--muted); font-size: 15px; margin-top: 4px; }
+    body.theme-glass #wx-cond { font-size: 22px; font-weight: 600; }
+    body.theme-glass #wx-days { display: grid; grid-template-columns: repeat(5, 1fr); gap: 8px; margin-top: 18px; padding-top: 14px; border-top: 1px solid rgba(255,255,255,0.08); text-align: center; }
+    body.theme-glass .wx-day .d { color: var(--muted); font-size: 13px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; }
+    body.theme-glass .quote-line, body.theme-glass .glass-quote {
+      flex: 1; min-width: 0; padding: 4px 10px; border-left: 1px solid rgba(255,255,255,0.08);
+    }
+    body.theme-glass .glass-quote:first-child { border-left: 0; }
+    body.theme-glass .glass-quote .sym { font-size: 13px; letter-spacing: 0.08em; font-weight: 700; color: var(--muted); }
+    body.theme-glass .glass-quote .px { font-size: clamp(20px, 2vw, 28px); font-weight: 650; font-variant-numeric: tabular-nums; }
+    body.theme-glass .glass-quote.up .chg { color: var(--up); }
+    body.theme-glass .glass-quote.down .chg { color: var(--down); }
+    #mini-cal { display: none; }
+    body.theme-glass #mini-cal { display: grid; grid-template-columns: repeat(7, 1fr); gap: 2px 0; margin-bottom: 16px; text-align: center; font-variant-numeric: tabular-nums; }
+    body.theme-glass #mini-cal .dow { color: var(--faint); font-size: 11px; font-weight: 700; letter-spacing: 0.08em; padding-bottom: 4px; }
+    body.theme-glass #mini-cal .cell { font-size: 13px; padding: 4px 0; border-radius: 8px; color: var(--muted); position: relative; }
+    body.theme-glass #mini-cal .cell.muted { color: rgba(244,241,234,0.22); }
+    body.theme-glass #mini-cal .cell.today { background: #e8b44c; color: #1a1408; font-weight: 700; }
+    body.theme-glass #mini-cal .cell.has::after { content: ""; position: absolute; left: 50%; bottom: 2px; width: 4px; height: 4px; margin-left: -2px; border-radius: 50%; background: #e8b44c; }
+    body.theme-glass #mini-cal .cell.today.has::after { background: #1a1408; }
+    body.theme-glass .section-label { font-size: 11px; letter-spacing: 0.16em; text-transform: uppercase; color: #e8b44c; font-weight: 700; margin: 8px 0 6px; }
+    body.theme-glass .event { display: grid; grid-template-columns: 7px 1fr; gap: 10px; padding: 7px 0; }
+    body.theme-glass .event .dot { width: 7px; height: 7px; border-radius: 50%; margin-top: 7px; }
+    body.theme-glass .event .when { color: var(--muted); font-size: 13px; }
+    body.theme-glass .event .title { font-size: 18px; font-weight: 600; }
+    body.theme-glass #month-title h2 { font-size: 15px; letter-spacing: 0.14em; text-transform: uppercase; color: var(--muted); }
+    body.theme-glass #agenda-list { overflow: hidden; min-height: 0; }
+  </style>
+</head>
+<body class="theme-chalkboard pos-under_clock">
+  <div id="vignette"></div>
+  <div id="app">
+    <aside id="left">
+      <header id="clock-block">
+        <div id="time-row">
+          <div id="time">--:--</div>
+          <div id="ampm"></div>
+        </div>
+        <div id="date"></div>
+        <div id="stocks-under-clock" class="stocks-slot"></div>
+      </header>
+      <div id="photo-frame"><div id="slides" aria-hidden="true"></div></div>
+      <section id="weather"><div class="empty">Loading weather…</div></section>
+      <div id="stocks-under-weather" class="stocks-slot"></div>
+      <div id="stocks-left-bottom" class="stocks-slot"></div>
+    </aside>
+    <main id="calendar-panel">
+      <div id="cal-headers"></div>
+      <div id="cal-grid"></div>
+      <section id="agenda">
+        <div id="month-title"><h2>Calendar</h2></div>
+        <div id="mini-cal"></div>
+        <div id="agenda-list"><div class="empty">Loading calendar…</div></div>
+      </section>
+    </main>
+  </div>
+  <footer id="stocks-bottom" class="stocks-slot"></footer>
+  <script>
+    const state = { cfg: null, events: [], photos: [], photoIndex: 0, revision: null, hideCursorTimer: null, slideTimer: null };
+
+    const $ = (id) => document.getElementById(id);
+    function pad(n) { return String(n).padStart(2, "0"); }
+    function escapeHtml(s) {
+      return String(s).replace(/[&<>"']/g, (c) => ({ "&":"&amp;","<":"&lt;",">":"&gt;","\"":"&quot;","'":"&#39;" }[c]));
+    }
+    function parseISODate(s) {
+      if (!s) return null;
+      const [y, m, d] = s.split("-").map(Number);
+      return new Date(y, m - 1, d);
+    }
+    function addDaysISO(iso, n) {
+      const d = parseISODate(iso.slice(0, 10));
+      d.setDate(d.getDate() + n);
+      return d.getFullYear() + "-" + pad(d.getMonth() + 1) + "-" + pad(d.getDate());
+    }
+    function todayISO(tz) {
+      return new Intl.DateTimeFormat("en-CA", { timeZone: tz, year:"numeric", month:"2-digit", day:"2-digit" }).format(new Date());
+    }
+    function layout() { return (state.cfg && state.cfg.layout) || {}; }
+    function isChalk() { return (layout().theme || "chalkboard") !== "glass"; }
+
+    function applyLayout() {
+      const L = layout();
+      const theme = L.theme === "glass" ? "glass" : "chalkboard";
+      const pos = L.stocks_position || "under_clock";
+      const fit = L.photo_fit === "contain" ? "contain" : "cover";
+      const show = L.show || {};
+      const weekStart = (L.week_start || "sunday").toLowerCase();
+      document.body.className = [
+        "theme-" + theme,
+        "pos-" + pos,
+        "fit-" + fit,
+        "week-" + (weekStart.startsWith("mon") ? "monday" : "sunday"),
+        show.clock === false ? "hide-clock" : "",
+        show.photo === false ? "hide-photo" : "",
+        show.weather === false ? "hide-weather" : "",
+        show.calendar === false ? "hide-calendar" : "",
+        show.stocks === false ? "hide-stocks" : "",
+      ].filter(Boolean).join(" ");
+      const width = Number(L.left_column_width_percent || 30);
+      document.documentElement.style.setProperty("--left-width", Math.max(18, Math.min(50, width)) + "%");
+      if (L.font && L.font.toLowerCase() !== "system") {
+        document.documentElement.style.setProperty("--ui-font", '"' + L.font + '", "Architects Daughter", cursive, sans-serif');
+      } else if (L.font && L.font.toLowerCase() === "system") {
+        document.documentElement.style.setProperty("--ui-font", '"Noto Sans","Segoe UI",sans-serif');
+      }
+    }
+
+    function tickClock() {
+      const cfg = state.cfg || { timezone: "America/Chicago", clock_format: "12" };
+      const parts = new Intl.DateTimeFormat("en-US", {
+        timeZone: cfg.timezone,
+        weekday: "long", month: "long", day: "numeric",
+        hour: cfg.clock_format === "24" ? "2-digit" : "numeric",
+        minute: "2-digit",
+        hour12: cfg.clock_format !== "24",
+      }).formatToParts(new Date());
+      const get = (t) => (parts.find((p) => p.type === t) || {}).value || "";
+      if (cfg.clock_format === "24") {
+        $("time").textContent = get("hour") + ":" + get("minute");
+        $("ampm").textContent = "";
+      } else {
+        $("time").textContent = get("hour") + ":" + get("minute");
+        $("ampm").textContent = (get("dayPeriod") || "").toUpperCase();
+      }
+      $("date").textContent = get("weekday") + ", " + get("month") + " " + get("day");
+    }
+
+    async function getJSON(url) {
+      const res = await fetch(url, { cache: "no-store" });
+      if (!res.ok) throw new Error(url + " " + res.status);
+      return res.json();
+    }
+
+    function wxIcon(code, size) {
+      const s = size || 28;
+      const common = `class="wx" width="${s}" height="${s}" viewBox="0 0 24 24"`;
+      if (code === 0 || code === 1) return `<svg ${common}><circle cx="12" cy="12" r="4"/><path d="M12 3v2M12 19v2M3 12h2M19 12h2M5.6 5.6l1.4 1.4M17 17l1.4 1.4M5.6 18.4L7 17M17 7l1.4-1.4"/></svg>`;
+      if (code === 2) return `<svg ${common}><circle cx="9" cy="10" r="3"/><path d="M9 5v1.2M4.5 10H5.7M6 6.2l.9.9"/><path d="M8 16h9a3.5 3.5 0 0 0 0-7 5 5 0 0 0-9.5 1.5"/></svg>`;
+      if (code === 3) return `<svg ${common}><path d="M7 17h10a3.5 3.5 0 0 0 0-7 5.2 5.2 0 0 0-10.2 1.6A3.3 3.3 0 0 0 7 17z"/></svg>`;
+      if (code === 45 || code === 48) return `<svg ${common}><path d="M4 10h16M6 14h12M8 18h8"/></svg>`;
+      if (code >= 71 && code <= 86) return `<svg ${common}><path d="M7 14h10a3.5 3.5 0 0 0 0-7 5.2 5.2 0 0 0-10.2 1.6A3.3 3.3 0 0 0 7 14z"/><path d="M9 17l-1 3M13 17l-1 3M17 17l-1 3"/></svg>`;
+      if (code >= 95) return `<svg ${common}><path d="M7 14h10a3.5 3.5 0 0 0 0-7 5.2 5.2 0 0 0-10.2 1.6A3.3 3.3 0 0 0 7 14z"/><path d="M11 15l-2 4h3l-1.5 3"/></svg>`;
+      return `<svg ${common}><path d="M7 15h10a3.5 3.5 0 0 0 0-7 5.2 5.2 0 0 0-10.2 1.6A3.3 3.3 0 0 0 7 15z"/><path d="M9.5 18v2M12 18v3M14.5 18v2"/></svg>`;
+    }
+    function droplet() {
+      return `<svg class="drop" viewBox="0 0 10 14" width="9" height="12" fill="currentColor"><path d="M5 1C5 1 1.2 6.2 1.2 9.1a3.8 3.8 0 0 0 7.6 0C8.8 6.2 5 1 5 1z"/></svg>`;
+    }
+    function fmtTemp(n, unit) {
+      if (n === null || n === undefined || Number.isNaN(n)) return "–";
+      return Math.round(n) + "°";
+    }
+
+    function renderWeather(data) {
+      const el = $("weather");
+      if (!data || !data.ok || !data.current) {
+        el.innerHTML = `<div class="error">Weather unavailable${data && data.error ? " — " + escapeHtml(data.error) : ""}</div>`;
+        return;
+      }
+      const c = data.current;
+      const unit = data.units || "F";
+      const windUnit = unit === "F" ? "mph" : "km/h";
+      const tz = (state.cfg && state.cfg.timezone) || "America/Chicago";
+      const todayStr = todayISO(tz);
+      const days = data.daily || [];
+      const count = isChalk() ? 3 : 5;
+      const start = days[0] && days[0].date === todayStr ? 0 : 0;
+      // chalkboard: Today + next 2 (include today). glass: skip today if present for 5-day, or include today as first of 5
+      let forecast;
+      if (isChalk()) {
+        const idx = days.findIndex((d) => d.date === todayStr);
+        forecast = days.slice(idx >= 0 ? idx : 0, (idx >= 0 ? idx : 0) + count);
+      } else {
+        const idx = days.findIndex((d) => d.date === todayStr);
+        const from = idx >= 0 ? idx + 1 : 0;
+        forecast = days.slice(from, from + count);
+      }
+      if (isChalk()) {
+        el.innerHTML = `
+          <div id="wx-now">
+            <div id="wx-current">
+              <div id="wx-temp-row">
+                <div id="wx-temp">${fmtTemp(c.temperature)}</div>
+                ${wxIcon(c.weather_code, 52)}
+              </div>
+              <div id="wx-feel">Feels like ${c.feels_like == null ? "–" : Math.round(c.feels_like)}</div>
+              <div id="wx-cond">${escapeHtml(c.condition || "")}</div>
+            </div>
+            <div id="wx-days">
+              ${forecast.map((d, i) => {
+                const dt = parseISODate(d.date);
+                const isToday = d.date === todayStr;
+                const label = isToday ? "Today" : (dt ? dt.toLocaleDateString("en-US", { weekday: "short" }) : d.date);
+                const pop = d.precip_probability == null ? "–" : Math.round(d.precip_probability) + "%";
+                return `<div class="wx-day">
+                  <div class="d">${escapeHtml(label)}</div>
+                  <div class="icon">${wxIcon(d.weather_code, 26)}</div>
+                  <div class="pop">${droplet()}${pop}</div>
+                  <div class="hl">${fmtTemp(d.high)}</div>
+                  <div class="lo">${fmtTemp(d.low)}</div>
+                </div>`;
+              }).join("")}
+            </div>
+          </div>`;
+      } else {
+        el.innerHTML = `
+          <div id="wx-now">
+            <div>
+              <div id="wx-temp">${fmtTemp(c.temperature)}<span>${unit}</span></div>
+              <div id="wx-feel">Feels like ${fmtTemp(c.feels_like)} · ${c.humidity ?? "–"}% · ${c.wind_speed != null ? Math.round(c.wind_speed) + " " + windUnit : ""}</div>
+            </div>
+            <div id="wx-meta">
+              ${wxIcon(c.weather_code, 42)}
+              <div id="wx-cond">${escapeHtml(c.condition || "")}</div>
+              <div id="wx-loc">${escapeHtml(data.location || "")}</div>
+            </div>
+          </div>
+          <div id="wx-days">
+            ${forecast.map((d) => {
+              const dt = parseISODate(d.date);
+              const label = dt ? dt.toLocaleDateString("en-US", { weekday: "short" }) : d.date;
+              return `<div class="wx-day"><div class="d">${escapeHtml(label)}</div><div class="icon">${wxIcon(d.weather_code, 26)}</div><div class="hl">${fmtTemp(d.high)} <span style="color:var(--muted)">${fmtTemp(d.low)}</span></div></div>`;
+            }).join("")}
+          </div>`;
+      }
+    }
+
+    function eventTouchesDay(ev, dayStr) {
+      if (ev.all_day) {
+        const end = ev.end && ev.end > ev.start ? addDaysISO(ev.end, -1) : ev.start;
+        return ev.start <= dayStr && end >= dayStr;
+      }
+      const startDay = (ev.start_iso || ev.start).slice(0, 10);
+      let endDay = (ev.end_iso || ev.end || startDay).slice(0, 10);
+      if (ev.end_iso && ev.end_iso.slice(11, 16) === "00:00" && ev.end_iso.slice(0, 10) > startDay) {
+        endDay = addDaysISO(endDay, -1);
+      }
+      return startDay <= dayStr && endDay >= dayStr;
+    }
+
+    function formatTime(iso, tz, clock) {
+      if (!iso) return "";
+      return new Intl.DateTimeFormat("en-US", {
+        timeZone: tz,
+        hour: clock === "24" ? "2-digit" : "numeric",
+        minute: "2-digit",
+        hour12: clock !== "24",
+      }).format(new Date(iso));
+    }
+
+    function weekStartISO(today, monday) {
+      const d = parseISODate(today);
+      const dow = d.getDay(); // 0 Sun
+      const back = monday ? (dow === 0 ? 6 : dow - 1) : dow;
+      d.setDate(d.getDate() - back);
+      return d.getFullYear() + "-" + pad(d.getMonth() + 1) + "-" + pad(d.getDate());
+    }
+
+    function renderCalendar(data) {
+      const events = (data && data.events) || [];
+      state.events = events;
+      const tz = (state.cfg && state.cfg.timezone) || "America/Chicago";
+      const clock = (state.cfg && state.cfg.clock_format) || "12";
+      const today = todayISO(tz);
+      const L = layout();
+      const weeks = Math.max(1, Math.min(8, Number(L.calendar_weeks || 4)));
+      const monday = String(L.week_start || "sunday").toLowerCase().startsWith("mon");
+      const start = weekStartISO(today, monday);
+      const labels = monday ? ["Mon","Tue","Wed","Thu","Fri","Sat","Sun"] : ["Sun","Mon","Tue","Wed","Thu","Fri","Sat"];
+      $("cal-headers").innerHTML = labels.map((d) => `<span>${d}</span>`).join("");
+
+      let html = "";
+      let prevMonth = null;
+      for (let w = 0; w < weeks; w++) {
+        let nums = "", evs = "";
+        for (let i = 0; i < 7; i++) {
+          const iso = addDaysISO(start, w * 7 + i);
+          const dt = parseISODate(iso);
+          const month = dt.getMonth();
+          const showMon = prevMonth === null || month !== prevMonth;
+          prevMonth = month;
+          const mon = dt.toLocaleDateString("en-US", { month: "short" });
+          const isToday = iso === today;
+          const label = showMon ? `<span class="mon">${escapeHtml(mon)}</span><span class="${isToday ? "circ" : ""}">${dt.getDate()}</span>` : `<span class="${isToday ? "circ" : ""}">${dt.getDate()}</span>`;
+          nums += `<div class="num${isToday ? " today" : ""}">${label}</div>`;
+          const dayEvents = events.filter((e) => eventTouchesDay(e, iso));
+          evs += `<div class="evs">${dayEvents.map((e) => {
+            let when = "";
+            if (!e.all_day && e.start_iso && e.start_iso.slice(0, 10) === iso) {
+              when = formatTime(e.start_iso, tz, clock);
+            }
+            const color = e.color ? `style="background:${escapeHtml(e.color)};"` : "";
+            return `<div class="chip" ${color}>${when ? `<span class="when">${escapeHtml(when)}</span>` : ""}${escapeHtml(e.summary)}</div>`;
+          }).join("")}</div>`;
+        }
+        html += `<div class="week">${nums}<div class="rule"></div>${evs}</div>`;
+      }
+      $("cal-grid").innerHTML = html;
+      renderGlassAgenda(data, events, today, tz, clock);
+    }
+
+    function renderGlassAgenda(data, events, today, tz, clock) {
+      const now = parseISODate(today);
+      const title = $("month-title");
+      if (title) title.innerHTML = `<h2>${now.toLocaleDateString("en-US", { month: "long", year: "numeric" })}</h2>`;
+      renderMiniCal(now, events, today);
+      const list = $("agenda-list");
+      if (data && !data.ok && !events.length) {
+        list.innerHTML = `<div class="error">Calendar unavailable${data.error ? " — " + escapeHtml(data.error) : ""}</div>`;
+        return;
+      }
+      const todayEvents = events.filter((e) => eventTouchesDay(e, today));
+      const ahead = Number((state.cfg && state.cfg.calendar_days_ahead) || 21);
+      let html = `<div class="section-label">Today</div>`;
+      html += todayEvents.length ? todayEvents.map((e) => eventRow(e, today, tz, clock)).join("") : `<div class="empty">Nothing scheduled</div>`;
+      html += `<div class="section-label">Upcoming</div>`;
+      let any = false;
+      for (let i = 1; i <= ahead; i++) {
+        const day = addDaysISO(today, i);
+        const group = events.filter((e) => eventTouchesDay(e, day));
+        if (!group.length) continue;
+        any = true;
+        const d = parseISODate(day);
+        html += `<div class="day-group"><div class="day-head" style="color:var(--muted);font-size:13px;font-weight:650;margin:8px 0 2px">${d.toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric" })}</div>${group.map((e) => eventRow(e, day, tz, clock)).join("")}</div>`;
+      }
+      if (!any) html += `<div class="empty">No upcoming events</div>`;
+      list.innerHTML = html;
+    }
+    function eventRow(ev, day, tz, clock) {
+      let when = "All day";
+      if (!ev.all_day && ev.start_iso) {
+        const startDay = ev.start_iso.slice(0, 10);
+        if (startDay === day && ev.end_iso && ev.end_iso.slice(0, 10) === day) when = formatTime(ev.start_iso, tz, clock) + " – " + formatTime(ev.end_iso, tz, clock);
+        else if (startDay === day) when = formatTime(ev.start_iso, tz, clock);
+        else when = "Continues";
+      }
+      return `<div class="event"><div class="dot" style="background:${escapeHtml(ev.color || "#e8b44c")}"></div><div><div class="when">${escapeHtml(when)}</div><div class="title">${escapeHtml(ev.summary)}</div></div></div>`;
+    }
+    function renderMiniCal(now, events, today) {
+      const el = $("mini-cal");
+      if (!el) return;
+      const year = now.getFullYear(), month = now.getMonth();
+      const startDow = new Date(year, month, 1).getDay();
+      const daysInMonth = new Date(year, month + 1, 0).getDate();
+      const prevDays = new Date(year, month, 0).getDate();
+      const trailing = (startDow + daysInMonth) % 7 === 0 ? 0 : 7 - ((startDow + daysInMonth) % 7);
+      let html = ["S","M","T","W","T","F","S"].map((d) => `<div class="dow">${d}</div>`).join("");
+      for (let i = 0; i < startDow; i++) html += `<div class="cell muted">${prevDays - startDow + 1 + i}</div>`;
+      for (let d = 1; d <= daysInMonth; d++) {
+        const iso = year + "-" + pad(month + 1) + "-" + pad(d);
+        html += `<div class="cell${iso===today?" today":""}${events.some((e)=>eventTouchesDay(e,iso))?" has":""}">${d}</div>`;
+      }
+      for (let d = 1; d <= trailing; d++) html += `<div class="cell muted">${d}</div>`;
+      el.innerHTML = html;
+    }
+
+    function formatPrice(n) {
+      if (n === null || n === undefined || Number.isNaN(n)) return "–";
+      const abs = Math.abs(n);
+      let digits = 2;
+      if (abs >= 10000) digits = 0;
+      else if (abs >= 1000) digits = 2;
+      else if (abs < 1) {
+        digits = 4;
+        if (abs < 0.01) digits = 5;
+        if (abs < 0.001) digits = 6;
+      }
+      return n.toLocaleString("en-US", { minimumFractionDigits: digits, maximumFractionDigits: digits });
+    }
+
+    function renderStocks(data) {
+      const quotes = (data && data.quotes) || [];
+      const chalk = isChalk();
+      let html = "";
+      if (!quotes.length) {
+        html = `<div class="error">Quotes unavailable</div>`;
+      } else if (chalk) {
+        html = `<span class="quotes-label">Quotes</span>` + quotes.map((q) => {
+          const chg = q.change;
+          const cls = chg > 0.0000001 ? "up" : chg < -0.0000001 ? "down" : "flat";
+          const arrow = cls === "up" ? "▲" : cls === "down" ? "▼" : "•";
+          const pct = q.change_percent == null ? "" : " " + (q.change_percent > 0 ? "+" : "") + Number(q.change_percent).toFixed(Math.abs(q.change_percent) < 1 ? 2 : 2) + "%";
+          const chgTxt = chg == null ? "" : arrow + " " + (chg > 0 ? "+" : "") + formatPrice(chg) + pct;
+          return `<span class="quote-line ${cls}"><span class="sym">${escapeHtml(q.ticker || "")}</span><span class="px">${q.ok === false ? "—" : formatPrice(q.price)}</span><span class="chg">${q.ok === false ? "" : chgTxt}</span></span>`;
+        }).join("");
+      } else {
+        html = quotes.map((q) => {
+          const chg = q.change;
+          const cls = chg > 0.0000001 ? "up" : chg < -0.0000001 ? "down" : "flat";
+          const arrow = cls === "up" ? "▲" : cls === "down" ? "▼" : "•";
+          const pct = q.change_percent == null ? "" : " " + (q.change_percent > 0 ? "+" : "") + q.change_percent.toFixed(2) + "%";
+          return `<div class="glass-quote ${cls}"><div class="sym">${escapeHtml(q.ticker || "")}</div><div class="px">${q.ok === false ? "—" : formatPrice(q.price)}</div><div class="chg">${q.ok === false ? "n/a" : arrow + " " + (chg == null ? "–" : ((chg > 0 ? "+" : "") + formatPrice(chg) + pct))}</div></div>`;
+        }).join("");
+      }
+      document.querySelectorAll(".stocks-slot").forEach((el) => { el.innerHTML = html; });
+    }
+
+    function showPhoto(index) {
+      const photos = state.photos;
+      const root = $("slides");
+      if (!photos.length) {
+        root.innerHTML = "";
+        root.style.background = "transparent";
+        return;
+      }
+      const photo = photos[index % photos.length];
+      let slides = root.querySelectorAll(".slide");
+      if (slides.length === 0) {
+        root.innerHTML = `<div class="slide"></div><div class="slide"></div>`;
+        slides = root.querySelectorAll(".slide");
+      }
+      const next = slides[index % 2 === 0 ? 0 : 1];
+      const prev = slides[index % 2 === 0 ? 1 : 0];
+      next.style.backgroundImage = `url("${photo.url}")`;
+      next.classList.add("on");
+      prev.classList.remove("on");
+    }
+    function startSlideshow(interval) {
+      if (state.slideTimer) clearInterval(state.slideTimer);
+      showPhoto(state.photoIndex);
+      const ms = Math.max(5, interval || 30) * 1000;
+      state.slideTimer = setInterval(() => {
+        if (!state.photos.length) return;
+        state.photoIndex = (state.photoIndex + 1) % state.photos.length;
+        showPhoto(state.photoIndex);
+      }, ms);
+    }
+    async function loadPhotos() {
+      const data = await getJSON("/api/photos");
+      state.photos = data.photos || [];
+      startSlideshow((state.cfg && state.cfg.photo_interval_seconds) || 30);
+    }
+
+    async function refreshAll() {
+      try {
+        const cfg = await getJSON("/api/config");
+        if (state.revision != null && cfg.config_revision && cfg.config_revision !== state.revision) {
+          location.reload();
+          return;
+        }
+        if (state.version && cfg.version && cfg.version !== state.version) {
+          location.reload();
+          return;
+        }
+        state.cfg = cfg;
+        state.revision = cfg.config_revision;
+        state.version = cfg.version;
+        applyLayout();
+      } catch (e) { console.warn(e); }
+      tickClock();
+      await Promise.all([
+        getJSON("/api/weather").then(renderWeather).catch((e) => renderWeather({ ok: false, error: String(e) })),
+        getJSON("/api/calendar").then(renderCalendar).catch((e) => renderCalendar({ ok: false, error: String(e), events: [] })),
+        getJSON("/api/stocks").then(renderStocks).catch((e) => renderStocks({ ok: false, error: String(e), quotes: [] })),
+        loadPhotos().catch((e) => console.warn(e)),
+      ]);
+      schedulePolls();
+    }
+
+    let pollTimers = [];
+    function schedulePolls() {
+      pollTimers.forEach(clearInterval);
+      pollTimers = [];
+      const r = (state.cfg && state.cfg.refresh) || {};
+      const every = (fn, secs) => pollTimers.push(setInterval(fn, Math.max(15, secs || 60) * 1000));
+      every(() => getJSON("/api/weather").then(renderWeather).catch(() => {}), r.weather_seconds || 900);
+      every(() => getJSON("/api/calendar").then(renderCalendar).catch(() => {}), r.calendar_seconds || 900);
+      every(() => getJSON("/api/stocks").then(renderStocks).catch(() => {}), r.stocks_seconds || 300);
+      every(() => loadPhotos().catch(() => {}), r.photos_seconds || 60);
+      pollTimers.push(setInterval(async () => {
+        try {
+          const cfg = await getJSON("/api/config");
+          if (state.revision != null && cfg.config_revision && cfg.config_revision !== state.revision) location.reload();
+          if (state.version && cfg.version && cfg.version !== state.version) location.reload();
+        } catch (e) {}
+      }, 5000));
+    }
+
+    document.addEventListener("mousemove", () => {
+      document.body.classList.add("mouse");
+      clearTimeout(state.hideCursorTimer);
+      state.hideCursorTimer = setTimeout(() => document.body.classList.remove("mouse"), 2500);
+    });
+    setInterval(tickClock, 1000);
+    tickClock();
+    refreshAll();
+  </script>
+</body>
+</html>

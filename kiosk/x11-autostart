@@ -1,0 +1,5 @@
+@xset s off
+@xset s noblank
+@xset -dpms
+@unclutter -idle 0.5 -root
+@__APPDIR__/kiosk/chromium-kiosk.sh

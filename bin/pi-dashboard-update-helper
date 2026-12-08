@@ -1,0 +1,188 @@
+#!/usr/bin/python3
+"""Root helper for the Pi Dashboard updater. Fixed verbs only.
+
+Installed by install.sh as a root-owned COPY at
+/usr/local/sbin/pi-dashboard-update-helper and called through a sudoers
+drop-in that allows exactly these three command lines (no wildcards):
+
+  pi-dashboard-update-helper start-update    start the detached update runner
+  pi-dashboard-update-helper restart         restart pi-dashboard.service
+  pi-dashboard-update-helper refresh-units   regenerate the two dashboard unit
+                                             files from the install's templates
+
+It takes no other input.  Paths, user and python come from the root-owned
+/etc/pi-dashboard/updater.conf that install.sh wrote.  Unit templates live in
+a user-writable folder, so refresh-units only accepts templates made of a
+small allow-list of directives (always running as the configured user, never
+root) and only two fixed unit names.
+"""
+import os
+import re
+import stat
+import subprocess
+import sys
+
+CONF = "/etc/pi-dashboard/updater.conf"
+UNIT_DIR = "/etc/systemd/system"
+HELPER_VERSION = "1"
+VERBS = ("start-update", "restart", "refresh-units", "version")
+UNITS = ("pi-dashboard.service", "pi-dashboard-update.service")
+SYSTEMCTL = "/usr/bin/systemctl" if os.path.exists("/usr/bin/systemctl") else "/bin/systemctl"
+
+PATH_RE = re.compile(r"^/[A-Za-z0-9_./+-]+$")
+USER_RE = re.compile(r"^[a-z_][a-z0-9_-]*$")
+EXEC_RE = re.compile(
+    r"^__PYTHON__ __APPDIR__/(?:server|updater)\.py"
+    r"(?: (?:--config __APPDIR__/config\.json|--app-dir __APPDIR__|run))*$"
+)
+ENV_RE = re.compile(r"^[A-Z_][A-Z0-9_]*=[A-Za-z0-9_./:-]*$")
+ALLOWED = {
+    "Unit": {"Description", "After", "Wants"},
+    "Service": {
+        "Type", "User", "Group", "WorkingDirectory", "ExecStart", "Restart", "RestartSec",
+        "Environment", "NoNewPrivileges", "PrivateTmp", "TimeoutStartSec",
+    },
+    "Install": {"WantedBy"},
+}
+FIXED = {
+    "User": "__USER__",
+    "Group": "__GROUP__",
+    "WorkingDirectory": "__APPDIR__",
+    "WantedBy": "multi-user.target",
+}
+SIMPLE = {
+    "Type": {"simple", "oneshot"},
+    "Restart": {"no", "always", "on-failure"},
+    "NoNewPrivileges": {"true", "false"},
+    "PrivateTmp": {"true", "false"},
+    "After": {"network-online.target"},
+    "Wants": {"network-online.target"},
+}
+
+
+class HelperError(Exception):
+    pass
+
+
+def load_conf(path=CONF):
+    st = os.stat(path)
+    if st.st_uid != 0 or st.st_mode & (stat.S_IWGRP | stat.S_IWOTH):
+        raise HelperError("%s must be owned by root and not writable by others" % path)
+    conf = {}
+    with open(path, encoding="utf-8") as handle:
+        for line in handle:
+            line = line.strip()
+            if not line or line.startswith("#") or "=" not in line:
+                continue
+            key, value = line.split("=", 1)
+            conf[key.strip()] = value.strip()
+    for key in ("APPDIR", "PYTHON"):
+        if not PATH_RE.match(conf.get(key, "")):
+            raise HelperError("bad %s in %s" % (key, path))
+    for key in ("USER", "GROUP"):
+        if not USER_RE.match(conf.get(key, "")):
+            raise HelperError("bad %s in %s" % (key, path))
+    if conf["USER"] == "root":
+        raise HelperError("refusing to run the dashboard as root")
+    return conf
+
+
+def validate_unit(text, name):
+    """Raise HelperError unless text only uses allow-listed directives."""
+    section = None
+    seen = set()
+    for raw in text.splitlines():
+        line = raw.strip()
+        if not line or line.startswith("#"):
+            continue
+        if line.endswith("\\"):
+            raise HelperError("%s: line continuation is not allowed" % name)
+        if line.startswith("[") and line.endswith("]"):
+            section = line[1:-1]
+            if section not in ALLOWED:
+                raise HelperError("%s: section [%s] is not allowed" % (name, section))
+            continue
+        if section is None or "=" not in line:
+            raise HelperError("%s: unexpected line %r" % (name, line))
+        key, value = [part.strip() for part in line.split("=", 1)]
+        if key not in ALLOWED[section]:
+            raise HelperError("%s: directive %s is not allowed" % (name, key))
+        seen.add(key)
+        if key in FIXED and value != FIXED[key]:
+            raise HelperError("%s: %s must be %s" % (name, key, FIXED[key]))
+        if key in SIMPLE and value not in SIMPLE[key]:
+            raise HelperError("%s: bad value for %s" % (name, key))
+        if key == "ExecStart" and not EXEC_RE.match(value):
+            raise HelperError("%s: ExecStart is not an allowed command" % name)
+        if key == "Environment" and not ENV_RE.match(value):
+            raise HelperError("%s: bad Environment value" % name)
+        if key == "RestartSec" and not value.isdigit():
+            raise HelperError("%s: bad RestartSec" % name)
+        if key == "TimeoutStartSec" and not value.isdigit():
+            raise HelperError("%s: bad TimeoutStartSec" % name)
+        if key == "Description" and ("\\" in value or "%" in value):
+            raise HelperError("%s: bad Description" % name)
+    for required in ("User", "Group", "ExecStart"):
+        if required not in seen:
+            raise HelperError("%s: missing %s" % (name, required))
+
+
+def render_unit(text, conf):
+    return (
+        text.replace("__USER__", conf["USER"])
+        .replace("__GROUP__", conf["GROUP"])
+        .replace("__APPDIR__", conf["APPDIR"])
+        .replace("__PYTHON__", conf["PYTHON"])
+    )
+
+
+def systemctl(*args):
+    subprocess.run([SYSTEMCTL] + list(args), check=True, timeout=120)
+
+
+def refresh_units(conf, unit_dir=UNIT_DIR, reload=True):
+    rendered = {}
+    for name in UNITS:
+        template = os.path.join(conf["APPDIR"], "systemd", name)
+        with open(template, encoding="utf-8") as handle:
+            text = handle.read()
+        validate_unit(text, name)
+        rendered[name] = render_unit(text, conf)
+    for name, body in rendered.items():
+        final = os.path.join(unit_dir, name)
+        tmp = final + ".new"
+        with open(tmp, "w", encoding="utf-8") as handle:
+            handle.write(body)
+        os.chmod(tmp, 0o644)
+        os.replace(tmp, final)
+    if reload:
+        systemctl("daemon-reload")
+
+
+def main(argv):
+    if len(argv) != 2 or argv[1] not in VERBS:
+        sys.stderr.write("usage: pi-dashboard-update-helper {%s}\n" % "|".join(VERBS))
+        return 64
+    verb = argv[1]
+    if verb == "version":
+        print(HELPER_VERSION)
+        return 0
+    if os.geteuid() != 0:
+        sys.stderr.write("must run as root (via sudo)\n")
+        return 77
+    try:
+        conf = load_conf()
+        if verb == "start-update":
+            systemctl("start", "--no-block", "pi-dashboard-update.service")
+        elif verb == "restart":
+            systemctl("restart", "pi-dashboard.service")
+        elif verb == "refresh-units":
+            refresh_units(conf)
+    except (HelperError, OSError, subprocess.SubprocessError) as exc:
+        sys.stderr.write("pi-dashboard-update-helper: %s\n" % exc)
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv))

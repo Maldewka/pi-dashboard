@@ -1,0 +1,24 @@
+[Unit]
+Description=Pi Dashboard (self-hosted DAKboard replacement)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=__USER__
+Group=__GROUP__
+WorkingDirectory=__APPDIR__
+ExecStart=__PYTHON__ __APPDIR__/server.py --config __APPDIR__/config.json
+Restart=always
+RestartSec=5
+Environment=PYTHONUNBUFFERED=1
+
+# Harden a little without breaking photo/calendar access.
+# NoNewPrivileges is intentionally NOT set: the Settings page "Install update"
+# button calls `sudo -n pi-dashboard-update-helper start-update`, which a
+# no-new-privileges service could never do. The sudoers rule allows only the
+# helper's three fixed verbs.
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target

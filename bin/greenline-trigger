@@ -1,0 +1,274 @@
+#!/usr/bin/env python3
+"""Weekday 9:30 AM ET market-open trigger for the paper-trading dashboard.
+
+Usage:
+  greenline-trigger           # POST the trigger (honors config + secret)
+  greenline-trigger --test    # report secret presence, host reachability, NTP
+
+Always exits 0 in the normal run path so a timer failure cannot flap.
+Never prints or logs the secret. The Authorization header is set on the
+request object, not passed on a command line.
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import socket
+import subprocess
+import sys
+import time
+import urllib.error
+import urllib.request
+from pathlib import Path
+from typing import Any, Callable
+from urllib.parse import urlparse
+
+APP_DIR = Path(__file__).resolve().parent.parent
+DEFAULT_CONFIG = APP_DIR / "config.json"
+DEFAULT_SECRET = Path("/etc/greenline/secret")
+DEFAULT_URL = "https://paper-trading-dashboard-one.vercel.app/api/greenline/trigger"
+SOURCE = "deck-board-pi"
+REQUEST_TIMEOUT = 20
+RETRY_INTERVAL = 5
+RETRY_WINDOW = 60
+
+
+class TriggerContext:
+    """Runtime knobs, all overridable in tests."""
+
+    def __init__(
+        self,
+        *,
+        config_path: Path = DEFAULT_CONFIG,
+        secret_path: Path = DEFAULT_SECRET,
+        url: str = DEFAULT_URL,
+        timeout: int = REQUEST_TIMEOUT,
+        retry_interval: int = RETRY_INTERVAL,
+        retry_window: int = RETRY_WINDOW,
+        urlopen: Callable[..., Any] | None = None,
+        monotonic: Callable[[], float] | None = None,
+        sleep: Callable[[float], None] | None = None,
+        log: Callable[[str], None] | None = None,
+        timedatectl: Callable[[], str | None] | None = None,
+    ) -> None:
+        self.config_path = Path(config_path)
+        self.secret_path = Path(secret_path)
+        self.url = url
+        self.timeout = timeout
+        self.retry_interval = retry_interval
+        self.retry_window = retry_window
+        self.urlopen = urlopen or urllib.request.urlopen
+        self.monotonic = monotonic or time.monotonic
+        self.sleep = sleep or time.sleep
+        self.log = log or (lambda msg: print(msg, flush=True))
+        self.timedatectl = timedatectl or read_timedatectl
+
+
+def enabled_from_config(path: Path) -> bool:
+    """Return the greenline_trigger.enabled flag; missing/invalid means off."""
+    try:
+        with path.open(encoding="utf-8") as handle:
+            data = json.load(handle)
+    except (OSError, json.JSONDecodeError, UnicodeError):
+        return False
+    if not isinstance(data, dict):
+        return False
+    block = data.get("greenline_trigger")
+    if not isinstance(block, dict):
+        return False
+    return bool(block.get("enabled"))
+
+
+def read_secret(path: Path) -> str | None:
+    """Return the stripped secret, or None if the file is missing or empty."""
+    try:
+        text = path.read_text(encoding="utf-8")
+    except OSError:
+        return None
+    secret = text.strip()
+    return secret or None
+
+
+def read_timedatectl() -> str | None:
+    try:
+        result = subprocess.run(
+            ["timedatectl", "show", "-p", "NTPSynchronized", "--value"],
+            check=False,
+            capture_output=True,
+            text=True,
+            timeout=5,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    if result.returncode != 0:
+        return None
+    return (result.stdout or "").strip() or None
+
+
+def _request(
+    ctx: TriggerContext,
+    *,
+    method: str,
+    data: bytes | None = None,
+    headers: dict[str, str] | None = None,
+) -> tuple[int, bytes]:
+    req = urllib.request.Request(ctx.url, data=data, method=method, headers=headers or {})
+    with ctx.urlopen(req, timeout=ctx.timeout) as resp:
+        status = int(getattr(resp, "status", 200) or 200)
+        body = resp.read() if hasattr(resp, "read") else b""
+        return status, body
+
+
+def post_once(ctx: TriggerContext, secret: str) -> tuple[str, bool]:
+    """Perform one POST. Return (journal_detail, retryable)."""
+    body = json.dumps({"source": SOURCE}, separators=(",", ":")).encode("utf-8")
+    headers = {
+        "Content-Type": "application/json",
+        "Authorization": "Bearer " + secret,
+        "Accept": "application/json",
+    }
+    try:
+        status, _ = _request(ctx, method="POST", data=body, headers=headers)
+    except urllib.error.HTTPError as exc:
+        status = int(exc.code)
+        # Drain the body so the socket can close cleanly; never log it.
+        try:
+            exc.read()
+        except Exception:
+            pass
+        if 500 <= status <= 599:
+            return f"status={status}", True
+        return f"status={status}", False
+    except (urllib.error.URLError, TimeoutError, socket.timeout, OSError) as exc:
+        reason = _safe_reason(exc)
+        return f"error=network: {reason}", True
+    if 500 <= status <= 599:
+        return f"status={status}", True
+    return f"status={status}", False
+
+
+def _safe_reason(exc: BaseException) -> str:
+    """Short error text that cannot include request headers or the secret."""
+    try:
+        if isinstance(exc, urllib.error.URLError):
+            raw = exc.reason
+            text = str(raw) if raw is not None else exc.__class__.__name__
+        else:
+            text = str(exc)
+    except Exception:
+        text = exc.__class__.__name__
+    # Belt and suspenders: callers must never pass the secret into exceptions,
+    # but strip common header forms just in case an HTTP library includes them.
+    lowered = text.replace("\n", " ").replace("\r", " ")
+    if "bearer " in lowered.lower() or "authorization" in lowered.lower():
+        return exc.__class__.__name__
+    return lowered[:200] or exc.__class__.__name__
+
+
+def run_trigger(ctx: TriggerContext) -> int:
+    """Fire the POST with retries. Always returns 0."""
+    try:
+        _run_trigger(ctx)
+    except Exception as exc:
+        ctx.log(f"greenline: unexpected error: {exc.__class__.__name__}")
+    return 0
+
+
+def _run_trigger(ctx: TriggerContext) -> None:
+    if not enabled_from_config(ctx.config_path):
+        ctx.log("greenline: disabled")
+        return
+    secret = read_secret(ctx.secret_path)
+    if secret is None:
+        ctx.log("greenline: not configured")
+        return
+
+    start = ctx.monotonic()
+    attempt = 0
+    while True:
+        attempt += 1
+        t0 = ctx.monotonic()
+        detail, retryable = post_once(ctx, secret)
+        duration = ctx.monotonic() - t0
+        ctx.log(
+            f"greenline: attempt {attempt} POST {ctx.url} {detail} duration={duration:.2f}s"
+        )
+        if not retryable:
+            return
+        elapsed = ctx.monotonic() - start
+        remaining = ctx.retry_window - elapsed
+        if remaining <= ctx.retry_interval:
+            ctx.log("greenline: giving up after retry window")
+            return
+        ctx.sleep(ctx.retry_interval)
+
+
+def get_probe(ctx: TriggerContext) -> tuple[bool, str]:
+    """GET the endpoint (no auth, no body). 404 counts as reachable."""
+    try:
+        status, _ = _request(ctx, method="GET")
+        return True, f"HTTP {status}"
+    except urllib.error.HTTPError as exc:
+        status = int(exc.code)
+        try:
+            exc.read()
+        except Exception:
+            pass
+        return True, f"HTTP {status}"
+    except (urllib.error.URLError, TimeoutError, socket.timeout, OSError) as exc:
+        return False, f"network: {_safe_reason(exc)}"
+
+
+def ntp_report(ctx: TriggerContext) -> str:
+    value = ctx.timedatectl()
+    if value is None:
+        return "unknown (timedatectl not available)"
+    lowered = value.lower()
+    if lowered in {"yes", "true", "1"}:
+        return "synchronized (yes)"
+    if lowered in {"no", "false", "0"}:
+        return "not synchronized (no)"
+    return f"unknown ({value})"
+
+
+def run_test(ctx: TriggerContext) -> int:
+    secret = read_secret(ctx.secret_path)
+    ctx.log(f"secret: {'yes' if secret else 'no'}")
+    ok, detail = get_probe(ctx)
+    host = urlparse(ctx.url).hostname or ctx.url
+    ctx.log(f"endpoint: {'reachable' if ok else 'unreachable'} ({host}: {detail})")
+    ctx.log(f"ntp: {ntp_report(ctx)}")
+    return 0
+
+
+def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
+    parser = argparse.ArgumentParser(description="Greenline market-open trigger")
+    parser.add_argument(
+        "--test",
+        action="store_true",
+        help="Report secret presence, endpoint GET reachability, and NTP sync",
+    )
+    parser.add_argument(
+        "--config",
+        default=str(DEFAULT_CONFIG),
+        help="Path to config.json (default: project config.json)",
+    )
+    parser.add_argument(
+        "--secret",
+        default=os.environ.get("GREENLINE_SECRET_FILE", str(DEFAULT_SECRET)),
+        help="Path to the root-only secret file (default: /etc/greenline/secret)",
+    )
+    return parser.parse_args(argv)
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = parse_args(argv)
+    ctx = TriggerContext(config_path=Path(args.config), secret_path=Path(args.secret))
+    if args.test:
+        return run_test(ctx)
+    return run_trigger(ctx)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

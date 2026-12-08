@@ -1,0 +1,21 @@
+[Unit]
+Description=Greenline market-open trigger (paper-trading dashboard)
+After=network-online.target time-sync.target
+Wants=network-online.target time-sync.target
+
+[Service]
+Type=oneshot
+# Root is required to read /etc/greenline/secret (mode 600). The secret is
+# never placed on the command line; the script sets the header in-process.
+# install.sh puts a root-owned COPY of the script in /usr/local/sbin (re-run
+# ./install.sh after an update that changes bin/greenline-trigger).
+WorkingDirectory=__APPDIR__
+ExecStart=__PYTHON__ /usr/local/sbin/greenline-trigger --config __APPDIR__/config.json
+Environment=PYTHONUNBUFFERED=1
+# Prefer running politely, but do not defer past the 9:30 AM ET minute.
+Nice=10
+IOSchedulingClass=best-effort
+IOSchedulingPriority=7
+
+[Install]
+WantedBy=multi-user.target
