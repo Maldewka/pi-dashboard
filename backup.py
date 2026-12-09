@@ -553,6 +553,7 @@ def snapshot_dir(config_path: Path) -> Path:
 
 
 _SNAP_RE = re.compile(r"^config-(\d{8}-\d{6})(?:-(\d+))?\.json$")
+_SEQ_FILE = ".seq"
 
 
 def list_snapshots(config_path: Path) -> list[dict[str, Any]]:
@@ -576,10 +577,36 @@ def list_snapshots(config_path: Path) -> list[dict[str, Any]]:
         except (OSError, ValueError):
             info["invalid"] = True
         out.append(info)
-    out.sort(key=lambda s: (s["_mtime_ns"], s["name"]), reverse=True)
+    out.sort(key=lambda s: _snap_sort_key(s["name"], s["_mtime_ns"]), reverse=True)
     for s in out:
         s.pop("_mtime_ns", None)
     return out
+
+
+def _next_seq(d: Path) -> int:
+    seq_path = d / _SEQ_FILE
+    try:
+        seq = int(seq_path.read_text().strip())
+    except (OSError, ValueError):
+        seq = 0
+        # Older snapshots without a sequence: continue after however many exist.
+        try:
+            seq = sum(1 for p in d.iterdir() if _SNAP_RE.match(p.name))
+        except OSError:
+            pass
+    seq += 1
+    try:
+        seq_path.write_text(str(seq))
+    except OSError:
+        pass
+    return seq
+
+
+def _snap_sort_key(name: str, mtime_ns: int) -> tuple:
+    m = _SNAP_RE.match(name)
+    seq = int(m.group(2)) if m and m.group(2) else 0
+    stamp = m.group(1) if m else ""
+    return (seq, stamp, mtime_ns, name)
 
 
 def snapshot_current(config_path: Path, keep: int = SNAPSHOT_KEEP) -> Path | None:
@@ -602,11 +629,13 @@ def snapshot_current(config_path: Path, keep: int = SNAPSHOT_KEEP) -> Path | Non
                 pass
         d.mkdir(parents=True, exist_ok=True)
         stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
-        target = d / f"config-{stamp}.json"
-        n = 1
+        seq = _next_seq(d)
+        # The sequence number orders snapshots even when several are written in
+        # the same second (file mtimes can tie on some filesystems).
+        target = d / f"config-{stamp}-{seq:06d}.json"
         while target.exists():
-            n += 1
-            target = d / f"config-{stamp}-{n}.json"
+            seq += 1
+            target = d / f"config-{stamp}-{seq:06d}.json"
         tmp = target.with_name(target.name + ".tmp")
         tmp.write_bytes(data)
         os.replace(tmp, target)
