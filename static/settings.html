@@ -114,6 +114,14 @@
       margin-bottom: 8px;
     }
     .cal-row input[type="color"] { height: 42px; width: 52px; padding: 2px; background: #0a1220; border: 1px solid var(--line); border-radius: 8px; }
+    .photo-summary { margin-top: 8px; display: flex; flex-direction: column; gap: 8px; }
+    .photo-sum { border: 1px solid rgba(255,255,255,0.12); border-radius: 10px; padding: 10px 12px; }
+    .photo-sum-head { display: flex; gap: 10px; align-items: baseline; flex-wrap: wrap; }
+    .local-manage { margin-top: 6px; }
+    .local-manage summary { cursor: pointer; }
+    .local-manage ul { list-style: none; padding: 0; margin: 6px 0 0; max-height: 260px; overflow: auto; }
+    .local-manage li { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 3px 0; border-top: 1px solid rgba(255,255,255,0.06); }
+    .local-manage li span { overflow-wrap: anywhere; }
     .photos { display: grid; grid-template-columns: repeat(auto-fill, minmax(110px, 1fr)); gap: 10px; margin-top: 10px; }
     .photos figure {
       margin: 0; position: relative; aspect-ratio: 1; border-radius: 10px; overflow: hidden;
@@ -381,7 +389,8 @@
         </div>
         <div class="label">Upload from this phone or computer</div>
         <input id="photo_files" type="file" accept="image/*" multiple />
-        <div class="photos" id="photo-grid"></div>
+        <div class="label" style="margin-top:14px">Loaded photos (saved sources)</div>
+        <div id="photo-summary" class="photo-summary"></div>
       </section>
 
       <section class="card">
@@ -619,26 +628,74 @@
       else addSourceRow({ type: "local", name: "Local", folder: (photos && photos.folder) || "photos" });
     }
 
+    function esc(text) {
+      return String(text == null ? "" : text).replace(/[&<>"']/g, (c) =>
+        ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+    }
+
+    function sourceSummaryLine(src) {
+      const count = src.count || 0;
+      const parts = [count.toLocaleString() + " photo" + (count === 1 ? "" : "s")];
+      let cls = "ok";
+      if (src.type === "google_shared_album") {
+        if (src.title && src.title !== src.name) parts.push("“" + src.title + "”");
+        if (src.loading) { parts.push("loading the rest of the album…"); cls = ""; }
+        if (src.warning) { parts.push(src.warning); cls = "warn"; }
+        if (src.error) { parts.push(src.error); cls = "err"; }
+        else if (src.stale) { parts.push("using the last saved list"); }
+      } else if (src.error) {
+        parts.push(src.error);
+        cls = "err";
+      }
+      return { text: parts.join(" · "), cls };
+    }
+
+    // Compact text summary per photo source (no thumbnails, so a large album
+    // never turns the settings page into a huge grid).  Local photos can be
+    // deleted from a collapsed text list of file names.
     async function loadPhotos() {
-      const data = await api("/api/photos");
-      const grid = $("photo-grid");
-      const items = data.photos || [];
-      grid.innerHTML = items.map((p) => {
-        const local = (p.source_type || "local") === "local";
-        const cap = p.source ? `<figcaption>${p.source}</figcaption>` : "";
-        const del = local ? `<button type="button" data-name="${p.name}">Delete</button>` : "";
-        return `<figure><img src="${p.url}" alt="">${cap}${del}</figure>`;
-      }).join("") || "<p class='sub'>No photos yet. Add a folder or a shared album, or upload below.</p>";
-      grid.querySelectorAll("button[data-name]").forEach((btn) => {
+      const data = await api("/api/photos/summary");
+      const box = $("photo-summary");
+      const sources = data.sources || [];
+      const rows = sources.map((src, i) => {
+        const line = sourceSummaryLine(src);
+        const kind = src.type === "google_shared_album" ? "Google Photos album" : "Local folder";
+        let manage = "";
+        if (src.type === "local" && (src.files || []).length) {
+          if (src.deletable) {
+            manage = `<details class="local-manage"><summary>Delete local photos (${src.files.length})</summary><ul>` +
+              src.files.map((f) => `<li><span>${esc(f)}</span><button type="button" class="danger" data-name="${esc(f)}">Delete</button></li>`).join("") +
+              `</ul></details>`;
+          } else {
+            manage = `<p class="sub">Photos in this folder can be removed on the Pi (the settings page only deletes from the upload folder).</p>`;
+          }
+        }
+        return `<div class="photo-sum"><div class="photo-sum-head"><strong>${esc(src.name || kind)}</strong>` +
+          `<span class="sub">${kind}</span></div><div class="src-status ${line.cls}">${esc(line.text)}</div>${manage}</div>`;
+      });
+      const total = data.total || 0;
+      box.innerHTML = (rows.join("") || "<p class='sub'>No photo sources yet.</p>") +
+        (sources.length > 1 ? `<p class="sub">${total.toLocaleString()} photos in total.</p>` : "");
+      box.querySelectorAll("button[data-name]").forEach((btn) => {
         btn.addEventListener("click", async () => {
           if (!confirm("Delete " + btn.dataset.name + "?")) return;
           try {
             await api("/api/photos/" + encodeURIComponent(btn.dataset.name), { method: "DELETE" });
-            loadPhotos();
+            await loadPhotos();
             setStatus("Photo deleted.", "ok");
           } catch (e) { setStatus(e.message, "err"); }
         });
       });
+      scheduleSummaryRefresh(sources.some((s) => s.loading));
+    }
+
+    let summaryTimer = null;
+    let summaryPolls = 0;
+    function scheduleSummaryRefresh(loading) {
+      clearTimeout(summaryTimer);
+      if (!loading || summaryPolls >= 60) { summaryPolls = 0; return; }
+      summaryPolls += 1;
+      summaryTimer = setTimeout(() => loadPhotos().catch(() => {}), 5000);
     }
 
 

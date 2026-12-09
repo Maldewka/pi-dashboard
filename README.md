@@ -169,7 +169,7 @@ Calendar `url` values can be an `https://…ics` feed or a file path on the Pi, 
 Open **http://&lt;pi-ip&gt;:8080/settings** on a phone or PC on the same network (or http://127.0.0.1:8080/settings on the Pi). From there you can:
 
 - Add or remove calendars (name, ICS URL or local file, color)
-- Change the photo folder and slideshow interval, **add Google Photos shared album links** (with a Test button that shows the photo count), **upload photos from the browser**, and delete local photos
+- Change the photo folder and slideshow interval, **add Google Photos shared album links** (with a Test button that shows the photo count), **upload photos from the browser**, and delete local photos from a collapsed list of file names. Since 1.5.1 the settings page shows no photo thumbnails: under **Loaded photos** each saved source gets one compact text line with its name, total photo count and status or warning (for example "showing first 600, could not load the rest"). It only asks the Pi for `/api/photos/summary`, which has counts but no photo list or image links, so a large album doesn't make the settings page long or make it download images
 - Search for a city (Open-Meteo geocoding) and set latitude, longitude, label, and units
 - Edit tickers, clock format, timezone, and refresh intervals
 - Change every layout option above

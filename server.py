@@ -37,7 +37,7 @@ import updater
 import backup
 import seasonal
 
-VERSION = "1.5.0"
+VERSION = "1.5.1"
 APP_DIR = Path(__file__).resolve().parent
 USER_AGENT = (
     "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 "
@@ -861,6 +861,57 @@ class Dashboard:
             "error": "; ".join(errors) if errors else None,
         }
 
+    def photos_summary(self) -> dict[str, Any]:
+        """Compact per-source summary for the settings page.
+
+        No photo list and no image URLs, so the settings page never downloads
+        thumbnails of a large album.  Counts come from the cached album list;
+        if the album is not loaded yet this starts the usual background load
+        (metadata only, no images).
+        """
+        sources_out: list[dict[str, Any]] = []
+        total = 0
+        default_dir = self.photos_dir().resolve()
+        for src in self.photo_sources():
+            if src["type"] == "local":
+                folder = self.resolve_data_dir(src["folder"], "photos")
+                info: dict[str, Any] = {
+                    "type": "local",
+                    "name": src["name"],
+                    "folder": src["folder"],
+                    "count": 0,
+                    "error": None,
+                    "files": [],
+                    "deletable": folder.resolve() == default_dir,
+                }
+                if not folder.is_dir():
+                    info["error"] = f"Photo folder not found: {folder}"
+                else:
+                    for path in sorted(folder.iterdir(), key=lambda p: p.name.lower()):
+                        if path.is_file() and path.suffix.lower() in PHOTO_EXTENSIONS and not path.name.startswith("."):
+                            info["files"].append(path.name)
+                    info["count"] = len(info["files"])
+                sources_out.append(info)
+                total += info["count"]
+                continue
+            album = self.get_shared_album(src["url"])
+            label = src["name"] or album.get("title") or "Google Photos"
+            count = len(album.get("photos") or [])
+            info = {
+                "type": "google_shared_album",
+                "name": label,
+                "url": src["url"],
+                "title": album.get("title") or "",
+                "count": count,
+                "error": album.get("error"),
+                "stale": bool(album.get("stale")),
+                "warning": album.get("warning"),
+                "loading": bool(album.get("loading")),
+            }
+            sources_out.append(info)
+            total += count
+        return {"sources": sources_out, "total": total}
+
 
 def fetch_yahoo_quote(ticker: str) -> dict[str, Any]:
     symbol = ticker.replace(".", "-") if ticker.count(".") == 1 and not ticker.startswith("^") else ticker
@@ -1307,6 +1358,9 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/api/photos":
             self._json(200, dash.photos_cache.get(dash.fetch_photos))
             return
+        if path == "/api/photos/summary":
+            self._json(200, dash.photos_summary())
+            return
         if path.startswith("/photos/"):
             photo = self._safe_photo(path[len("/photos/") :])
             if photo is None:
@@ -1386,7 +1440,7 @@ class Handler(BaseHTTPRequestHandler):
                 self._json(500, {"ok": False, "error": str(exc)})
                 return
             self.dashboard.photos_cache.fetched_at = 0
-            self._json(200, self.dashboard.photos_cache.get(self.dashboard.fetch_photos, force=True))
+            self._json(200, self.dashboard.photos_summary())
             return
         self._json(404, {"ok": False, "error": "not found"})
 
