@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 import sys
 import unittest
 from datetime import date, datetime, timezone
@@ -246,6 +247,42 @@ class ContrastTests(unittest.TestCase):
             best = max(contrast.contrast_ratio((255, 255, 255, 1), bg), contrast.contrast_ratio((0, 0, 0, 1), bg))
             worst = min(worst, best)
         self.assertGreaterEqual(worst, 4.5)
+
+    def test_christmas_bells_are_top_background_and_share_the_row(self):
+        """Bells sit in the top background, behind content, and flex so neither end is clipped."""
+        html = (ROOT / "static" / "index.html").read_text(encoding="utf-8")
+        css = (ROOT / "static" / "seasonal.css").read_text(encoding="utf-8")
+        self.assertIn('class="region top-bg"', html)
+        self.assertIn('class="bell"', html)
+        block = re.search(r"#season-decor \.top-bg \.bell \{(.*?)\}", css, re.S).group(1)
+        self.assertIn("flex: 1 1 0", block)
+        self.assertIn("min-width: 0", block)
+        top = re.search(r"#season-decor \.top-bg \{(.*?)\}", css, re.S).group(1)
+        self.assertIn("pointer-events: none", top)
+
+    def test_text_over_christmas_bells_meets_contrast(self):
+        """Subtle gold bells (opacity 0.17) behind the weekday header must keep text >= 4.5:1."""
+        css = (ROOT / "static" / "seasonal.css").read_text(encoding="utf-8")
+        block = re.search(r"#season-decor \.top-bg \.bell \{(.*?)\}", css, re.S).group(1)
+        opacity = float(re.search(r"opacity:\s*([0-9.]+)", block).group(1))
+        self.assertLessEqual(opacity, 0.22)
+        bell = contrast.parse_color("#f2cf7a")
+        pal = seasonal.palette("christmas")
+        for bg_key in ("bg", "bg2"):
+            blended = contrast.over((*bell[:3], opacity), contrast.parse_color(pal[bg_key]))
+            for fg_key in ("text", "muted"):
+                ratio = contrast.contrast_ratio(pal[fg_key], blended)
+                self.assertGreaterEqual(ratio, self.NORMAL, f"{fg_key} over bells on {bg_key} = {ratio:.2f}")
+
+    def test_july4_bursts_stay_in_the_visible_bottom_strip(self):
+        css = (ROOT / "static" / "seasonal.css").read_text(encoding="utf-8")
+        block = re.search(
+            r"#season-decor \.band \.burst\.b1,\s*#season-decor \.band \.burst\.b2,\s*#season-decor \.band \.burst\.b3 \{(.*?)\}",
+            css, re.S).group(1)
+        self.assertNotIn("-1", block)
+        self.assertRegex(block, r"bottom:\s*0\.3vh")
+        self.assertRegex(block, r"height:\s*4\.4vh")
+
 
 
 if __name__ == "__main__":

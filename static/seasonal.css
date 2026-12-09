@@ -273,3 +273,49 @@ body.no-anim #season-decor .burst { opacity: 0.22; }
 
 /* Glass mini calendar: neighbouring-month days were rgba(...,0.22) (about 1.4:1). */
 body.theme-glass #mini-cal .cell.muted { color: rgba(244, 241, 234, 0.78); }
+
+/* ---- Christmas bells: in the background along the top (v1.5.2) ----
+   The bottom strip only reveals the bottom 5% of the screen, which is why the old
+   bottom snow showed as faint dots and a bell could never fit there.  The bells are
+   drawn behind the content (#season-decor is z-index 1, #app is 2) along the top of
+   the calendar area, under the string lights, behind the weekday header and the top
+   of the first week.  Nothing in the layout moves. */
+#season-decor .top-bg {
+  position: absolute;
+  top: 0; bottom: 0; right: 0;
+  left: calc(var(--left-width, 30%) + 26px);
+  pointer-events: none;
+  -webkit-mask-image: linear-gradient(180deg, #000 0, #000 17vh, transparent 27vh);
+  mask-image: linear-gradient(180deg, #000 0, #000 17vh, transparent 27vh);
+}
+body.theme-glass #season-decor .top-bg { left: 0; }
+#season-decor .top-bg {
+  display: flex;
+  justify-content: space-around;
+  align-items: flex-start;
+  overflow: hidden;
+}
+#season-decor .top-bg .bell {
+  /* Share the row equally so the row never overflows and clips a bell at either end. */
+  flex: 1 1 0;
+  min-width: 0;
+  display: block;
+  width: auto;
+  height: calc(clamp(64px, 9.5vh, 130px) * 1.25);
+  margin-top: 14px;
+  background: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='3 -1 74 99'><path d='M36 4a4 4 0 1 1 4 0v5h-4z' fill='%23f2cf7a'/><path d='M38 9c-13 0-20 10-20 27 0 14-4 23-9 29a3 3 0 0 0 2 5h54a3 3 0 0 0 2-5c-5-6-9-15-9-29 0-17-7-27-20-27z' fill='%23f2cf7a'/><rect x='6' y='70' width='64' height='7' rx='3.5' fill='%23e6bd63'/><path d='M38 78v4' stroke='%23e6bd63' stroke-width='3'/><circle cx='38' cy='88' r='6.5' fill='%23f2cf7a'/><path d='M30 17c-4 5-6 12-6 20' stroke='%23fff6dc' stroke-width='3' stroke-linecap='round' fill='none' opacity='0.7'/><path d='M31 14h14c-2 4-12 4-14 0z' fill='%23c8453d'/></svg>") center / contain no-repeat;
+  opacity: 0.17;
+}
+
+/* ---- Other seasonal decor that was clipped at the bottom (v1.5.2) ----
+   The bottom band only reveals the bottom 5% of the screen (fading out by 10%).
+   July 4 bursts were placed below the screen (bottom: -14vmin .. -16vmin), so only
+   the stems showed.  They now sit fully inside the visible strip.  Decoration only;
+   content layout unchanged. */
+#season-decor .band .burst.b1,
+#season-decor .band .burst.b2,
+#season-decor .band .burst.b3 {
+  bottom: 0.3vh;
+  width: 4.4vh;
+  height: 4.4vh;
+}

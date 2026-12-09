@@ -529,7 +529,7 @@
       const top = (html) => `<div class="region top-strip">${html}</div>`;
       const parts = {
         snow: band(`<div class="layer snow"></div>`),
-        lights: top(`<div class="edge-top"></div>`) + band(`<div class="layer snow"></div>`),
+        lights: top(`<div class="edge-top"></div>`) + `<div class="region top-bg">${Array.from({length: 14}, () => `<i class="bell"></i>`).join("")}</div>` + band(`<div class="layer snow"></div>`),
         hearts: band(`<div class="layer float"></div>`),
         blossoms: band(`<div class="layer float"></div>`),
         clovers: band(`<div class="layer float"></div>`),
