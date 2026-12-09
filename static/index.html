@@ -537,7 +537,7 @@
         sun: "",  // a corner glow would sit on the calendar headers; summer relies on its palette
         fireworks: band(`<div class="burst b1"></div><div class="burst b2"></div><div class="burst b3"></div>`),
         leaves: band(`<div class="layer float"></div>`),
-        bats: band(`<div class="layer float"></div><div class="corner br pumpkin"></div>`),
+        bats: `<div class="region top-bg">${Array.from({length: 14}, () => `<i class="pumpkin-top"></i>`).join("")}</div>` + band(`<div class="layer float"></div>`),
       };
       root.innerHTML = parts[kind] || "";
     }

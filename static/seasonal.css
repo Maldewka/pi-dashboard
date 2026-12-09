@@ -319,3 +319,19 @@ body.theme-glass #season-decor .top-bg { left: 0; }
   width: 4.4vh;
   height: 4.4vh;
 }
+
+/* ---- Halloween pumpkins: proposed top background (preview for v1.5.3) ----
+   Same placement as the Christmas bells: faint pumpkins behind the weekday header
+   and the top of the first week, in the calendar area.  The bottom corner pumpkin
+   was clipped by the bottom strip and the right edge, so it is not drawn here.
+   Bats stay in the bottom strip.  Nothing in the layout moves. */
+#season-decor .top-bg .pumpkin-top {
+  flex: 1 1 0;
+  min-width: 0;
+  display: block;
+  width: auto;
+  height: calc(clamp(56px, 8.5vh, 120px));
+  margin-top: 16px;
+  background: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 80 72'>  <path fill='%236fbf6a' d='M38 2c1 8 3 12 8 14-6 1-9-2-10-8-1 4-1 6-2 8 0-6 1-10 4-14z'/>  <path fill='%23ff9d3d' d='M40 16c-8-5-22-4-30 6-8 10-8 28 0 38 7 9 18 12 30 12s23-3 30-12c8-10 8-28 0-38-8-10-22-11-30-6z'/>  <path d='M40 18c-6 10-7 28 0 42M40 18c6 10 7 28 0 42' stroke='%23d9781f' stroke-width='2.2' fill='none' opacity='0.85'/>  <path d='M28 34l6 8h-12zM52 34l6 8H46z' fill='%235a2a08'/>  <path d='M24 50c6 8 26 8 32 0-4 3-10 5-16 5s-12-2-16-5z' fill='%235a2a08'/></svg>") center / contain no-repeat;
+  opacity: 0.30;
+}
