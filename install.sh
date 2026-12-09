@@ -334,6 +334,41 @@ ensure_time_sync() {
   echo "Install systemd-timesyncd or chrony so the 9:30 AM ET trigger fires on time."
 }
 
+chromium_present() {
+  command -v chromium >/dev/null 2>&1 || command -v chromium-browser >/dev/null 2>&1 \
+    || command -v google-chrome >/dev/null 2>&1 || command -v google-chrome-stable >/dev/null 2>&1
+}
+
+ensure_chromium() {
+  if chromium_present; then
+    echo "Chromium is installed."
+    return 0
+  fi
+  echo
+  echo "Chromium is not installed, so the full-screen kiosk cannot open."
+  if ! command -v apt-get >/dev/null 2>&1; then
+    echo "Install it with your package manager, then reboot."
+    return 0
+  fi
+  echo "Installing Chromium with apt (this can take a few minutes)…"
+  need_sudo apt-get update -qq 2>/dev/null || true
+  local pkg
+  for pkg in chromium chromium-browser; do
+    if need_sudo env DEBIAN_FRONTEND=noninteractive apt-get install -y "$pkg"; then
+      hash -r 2>/dev/null || true
+      if chromium_present; then
+        echo "Installed $pkg."
+        return 0
+      fi
+    fi
+    echo "Could not install the '$pkg' package; trying the next one…"
+  done
+  echo
+  echo "Chromium could not be installed automatically. Install it by hand, then reboot:"
+  echo "  sudo apt update && sudo apt install -y chromium"
+  echo "(On older Raspberry Pi OS the package is named chromium-browser.)"
+}
+
 ensure_time_sync
 
 if [[ "$DO_KIOSK" -eq 1 ]]; then
@@ -347,10 +382,7 @@ if [[ "$DO_KIOSK" -eq 1 ]]; then
   ensure_labwc_autostart
   ensure_wayfire
   ensure_x11
-  if ! command -v chromium >/dev/null 2>&1 && ! command -v chromium-browser >/dev/null 2>&1; then
-    echo "Chromium is not installed. On Raspberry Pi OS:"
-    echo "  sudo apt update && sudo apt install -y chromium"
-  fi
+  ensure_chromium
   if ! command -v unclutter >/dev/null 2>&1; then
     echo "Optional (X11 cursor hiding only): sudo apt install -y unclutter"
     echo "Under Wayland/labwc, the dashboard page hides the cursor itself."

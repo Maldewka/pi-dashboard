@@ -411,6 +411,32 @@
         <progress id="upd-progress" max="100" value="0" hidden style="width:100%"></progress>
         <div id="upd-msg" class="src-status"></div>
         <pre id="upd-log" class="notes" hidden></pre>
+        <div id="upd-sys" class="src-status" hidden></div>
+      </section>
+
+      <section class="card" id="backup-card">
+        <h2>Backup and restore settings</h2>
+        <p class="sub"><strong>Before reflashing or reinstalling the Pi</strong>, download a backup.
+          After reinstalling, use Restore backup to bring your settings back.
+          The backup holds your settings and any local calendar (.ics) files.
+          Local photos are optional because they can be large. It contains your
+          settings password if you set one, so keep the file private.</p>
+        <div class="checks">
+          <label><input type="checkbox" id="bk-photos" /> Include local photos</label>
+        </div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;margin:10px 0">
+          <button type="button" id="bk-download">Download backup</button>
+        </div>
+        <div class="label">Restore from a backup file</div>
+        <input id="bk-file" type="file" accept=".zip,.json,application/zip,application/json" />
+        <div style="display:flex;gap:8px;flex-wrap:wrap;margin:8px 0">
+          <button type="button" class="secondary" id="bk-restore" disabled>Restore backup</button>
+        </div>
+        <pre id="bk-summary" class="notes" hidden></pre>
+        <div id="bk-msg" class="src-status"></div>
+
+        <div class="label" style="margin-top:16px">Earlier saved settings (kept automatically, last 10)</div>
+        <div id="bk-snaps" class="sub">Loading…</div>
       </section>
 
       <section class="card">
@@ -676,6 +702,7 @@
       $("app").hidden = false;
       await loadPhotos();
       updRefresh().then((d) => { if (d.running) { upd.startVersion = d.version; updPoll(); } }).catch(() => {});
+      loadSnapshots();
     }
 
     async function boot() {
@@ -795,6 +822,9 @@
       const log = (st.log || []).join("\n");
       $("upd-log").hidden = !(showProgress && log);
       $("upd-log").textContent = log;
+      const sys = (d.system_notices || []).filter((n) => !notices.includes(n));
+      $("upd-sys").hidden = sys.length === 0;
+      $("upd-sys").textContent = sys.join(" ");
     }
     async function updRefresh() {
       const d = await api("/api/update/status");
@@ -842,6 +872,110 @@
     }
     $("upd-install").addEventListener("click", () => updStart("install", "Install the update now? The dashboard will restart for a few seconds."));
     $("upd-rollback").addEventListener("click", () => updStart("rollback", "Go back to the previous version? The dashboard will restart."));
+
+    // ---- Backup and restore ----
+    function bkMsg(text, cls) {
+      const el = $("bk-msg");
+      el.textContent = text || "";
+      el.className = "src-status" + (cls ? " " + cls : "");
+    }
+    async function bkPost(path, body, isForm) {
+      const headers = { "X-Requested-With": "PiDashboard" };
+      if (!isForm) headers["Content-Type"] = "application/json";
+      const res = await fetch(path, { method: "POST", headers, body, cache: "no-store" });
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({}));
+        throw Object.assign(new Error(data.error || (path + " " + res.status)), { auth: res.status === 401 });
+      }
+      return res;
+    }
+    $("bk-download").addEventListener("click", async () => {
+      bkMsg("Preparing backup…");
+      try {
+        const res = await bkPost("/api/backup/download", JSON.stringify({ include_photos: $("bk-photos").checked }));
+        const blob = await res.blob();
+        const cd = res.headers.get("Content-Disposition") || "";
+        const m = cd.match(/filename="([^"]+)"/);
+        const name = m ? m[1] : "pi-dashboard-backup.zip";
+        const a = document.createElement("a");
+        a.href = URL.createObjectURL(blob);
+        a.download = name;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+        bkMsg("Backup downloaded: " + name, "ok");
+      } catch (e) { bkMsg(e.message, "err"); }
+    });
+    function bkForm() {
+      const f = $("bk-file").files[0];
+      if (!f) return null;
+      const fd = new FormData();
+      fd.append("backup", f, f.name);
+      return fd;
+    }
+    $("bk-file").addEventListener("change", async () => {
+      $("bk-summary").hidden = true;
+      $("bk-restore").disabled = true;
+      const fd = bkForm();
+      if (!fd) return;
+      bkMsg("Checking the backup…");
+      try {
+        const data = await (await bkPost("/api/backup/inspect", fd, true)).json();
+        const s = data.summary || {};
+        const lines = [];
+        lines.push("File: " + (data.filename || ""));
+        if (s.app_version) lines.push("Made by Pi Dashboard " + s.app_version + (s.created_at ? " on " + s.created_at : ""));
+        lines.push("Calendars in settings: " + s.calendars + "   Local calendar files included: " + s.calendar_files);
+        lines.push(s.includes_photos ? "Photos included: " + s.photo_files + " (" + Math.round(s.photo_bytes / 1048576 * 10) / 10 + " MB)" : "Photos included: no");
+        if (s.timezone) lines.push("Timezone: " + s.timezone);
+        lines.push("Settings password in backup: " + (s.password_included ? "yes" : "no"));
+        if ((s.filled_from_defaults || []).length) lines.push("New settings not in this backup get their defaults: " + s.filled_from_defaults.join(", "));
+        $("bk-summary").textContent = lines.join("\n");
+        $("bk-summary").hidden = false;
+        $("bk-restore").disabled = false;
+        bkMsg("Looks good. Press Restore backup to apply it.");
+      } catch (e) { bkMsg(e.message, "err"); }
+    });
+    $("bk-restore").addEventListener("click", async () => {
+      const fd = bkForm();
+      if (!fd) return;
+      if (!confirm("Replace the current settings with this backup?\n\nThe current settings are saved first (config.json.bak and the earlier-saves list), so you can go back.")) return;
+      bkMsg("Restoring…");
+      try {
+        const data = await (await bkPost("/api/backup/restore", fd, true)).json();
+        const extra = (data.files || []).map((f) => f.value + ": " + f.action).join("; ");
+        bkMsg("Restored." + (extra ? " " + extra : "") + " Reloading…", "ok");
+        setTimeout(() => location.reload(), 1500);
+      } catch (e) { bkMsg(e.message, "err"); }
+    });
+    async function loadSnapshots() {
+      try {
+        const data = await api("/api/backup/snapshots");
+        const list = data.snapshots || [];
+        const box = $("bk-snaps");
+        if (!list.length) { box.textContent = "None yet. A copy is kept each time you save."; return; }
+        box.innerHTML = "";
+        list.forEach((s) => {
+          const row = document.createElement("div");
+          row.style.cssText = "display:flex;gap:8px;align-items:center;justify-content:space-between;margin:4px 0";
+          const label = document.createElement("span");
+          label.textContent = new Date(s.saved_at * 1000).toLocaleString() + " · " + (s.calendars || 0) + " calendar(s)" + (s.timezone ? " · " + s.timezone : "");
+          const b = document.createElement("button");
+          b.type = "button"; b.className = "secondary"; b.textContent = "Restore";
+          b.addEventListener("click", async () => {
+            if (!confirm("Go back to the settings saved " + new Date(s.saved_at * 1000).toLocaleString() + "?")) return;
+            try {
+              await api("/api/backup/snapshots/restore", { method: "POST", headers: { "Content-Type": "application/json", "X-Requested-With": "PiDashboard" }, body: JSON.stringify({ name: s.name }) });
+              bkMsg("Earlier settings restored. Reloading…", "ok");
+              setTimeout(() => location.reload(), 1200);
+            } catch (e) { bkMsg(e.message, "err"); }
+          });
+          row.appendChild(label); row.appendChild(b);
+          box.appendChild(row);
+        });
+      } catch (e) { $("bk-snaps").textContent = ""; }
+    }
 
     boot().catch((e) => {
       $("login").hidden = false;

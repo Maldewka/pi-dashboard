@@ -13,12 +13,38 @@ fi
 PORT="${PORT:-8080}"
 URL="${URL:-http://127.0.0.1:${PORT}/}"
 
-for i in $(seq 1 90); do
+for i in $(seq 1 "${KIOSK_WAIT_SECONDS:-90}"); do
   if python3 -c "import urllib.request; urllib.request.urlopen('${URL}api/health', timeout=2)" >/dev/null 2>&1; then
     break
   fi
   sleep 1
 done
+
+# Only one kiosk at a time. On some desktops both the labwc autostart and
+# ~/.config/autostart/pi-dashboard-kiosk.desktop run this script at login.
+# The lock is held (on fd 9) for as long as the browser runs, because exec
+# keeps the descriptor open; a second copy exits quietly.
+LOCK_DIR="${XDG_RUNTIME_DIR:-/tmp}"
+LOCK_FILE="$LOCK_DIR/pi-dashboard-kiosk-$(id -u).lock"
+if command -v flock >/dev/null 2>&1; then
+  # NOTE: "exec 9>file" has no command, so a "2>/dev/null" on it would silence
+  # the whole script's stderr from here on. Check the directory is writable instead.
+  if [[ -d "$LOCK_DIR" && -w "$LOCK_DIR" ]] && exec 9>"$LOCK_FILE"; then
+    if ! flock -n 9; then
+      echo "Pi Dashboard kiosk is already running; not starting a second browser." >&2
+      exit 0
+    fi
+  fi
+else
+  # No flock (not util-linux): fall back to a PID file.
+  PID_FILE="$LOCK_DIR/pi-dashboard-kiosk-$(id -u).pid"
+  if [[ -f "$PID_FILE" ]] && kill -0 "$(cat "$PID_FILE" 2>/dev/null)" 2>/dev/null \
+      && grep -qa -- "--user-data-dir=${HOME}/.config/pi-dashboard-chromium" "/proc/$(cat "$PID_FILE")/cmdline" 2>/dev/null; then
+    echo "Pi Dashboard kiosk is already running; not starting a second browser." >&2
+    exit 0
+  fi
+  echo "$$" > "$PID_FILE"
+fi
 
 BROWSER=""
 for candidate in chromium chromium-browser google-chrome google-chrome-stable; do

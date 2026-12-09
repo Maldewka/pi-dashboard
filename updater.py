@@ -38,11 +38,12 @@ from typing import Any, Callable, Mapping
 DEFAULT_REPO = "Maldewka/pi-dashboard"
 GITHUB_API = "https://api.github.com"
 HELPER_PATH = "/usr/local/sbin/pi-dashboard-update-helper"
+GREENLINE_INSTALLED = "/usr/local/sbin/greenline-trigger"
 USER_AGENT = "PiDashboard-Updater/1"
 ALLOWED_HOST_SUFFIXES = ("github.com", "githubusercontent.com")
 
 # Top-level names inside the install directory that an update never touches.
-ALWAYS_PRESERVE = ("config.json", "config.json.bak", "cache", "photos", "calendars", ".git")
+ALWAYS_PRESERVE = ("config.json", "config.json.bak", "cache", "photos", "calendars", ".git", ".snapshots")
 SKIP_NAMES = {"__pycache__"}
 REQUIRED_FILES = ("server.py", "static/index.html", "static/settings.html")
 
@@ -762,19 +763,57 @@ def run_install(ctx: Context, job: Mapping[str, Any]) -> bool:
         shutil.rmtree(tmp, ignore_errors=True)
 
 
-def _helper_notices(ctx: Context) -> list[str]:
+def _differs(a: Path, b: Path) -> bool:
+    try:
+        return a.read_bytes() != b.read_bytes()
+    except OSError:
+        return False
+
+
+def chromium_installed(which: Callable[[str], str | None] = shutil.which) -> bool:
+    return any(which(name) for name in ("chromium", "chromium-browser", "google-chrome", "google-chrome-stable"))
+
+
+def install_notices(
+    app_dir: Path,
+    *,
+    installed_helper: Path | None = Path(HELPER_PATH),
+    installed_greenline: Path | None = Path(GREENLINE_INSTALLED),
+    chromium: Callable[[], bool] = chromium_installed,
+) -> list[str]:
+    """Things a one-click update cannot do itself (it cannot run the installer
+    or apt), so the user is told exactly what to run, if anything."""
     notices: list[str] = []
-    new_helper = ctx.app_dir / "bin" / "pi-dashboard-update-helper"
-    if ctx.installed_helper and new_helper.is_file():
-        try:
-            if ctx.installed_helper.read_bytes() != new_helper.read_bytes():
-                notices.append(
-                    "This release includes a newer privileged helper. Run ./install.sh --no-kiosk "
-                    "once on the Pi to install it."
-                )
-        except OSError:
-            pass
+    rerun: list[str] = []
+    new_helper = app_dir / "bin" / "pi-dashboard-update-helper"
+    if installed_helper and new_helper.is_file() and installed_helper.exists() and _differs(installed_helper, new_helper):
+        rerun.append("the privileged update helper")
+    new_green = app_dir / "bin" / "greenline-trigger"
+    if (
+        installed_greenline
+        and new_green.is_file()
+        and installed_greenline.exists()
+        and _differs(installed_greenline, new_green)
+    ):
+        rerun.append("the market-open trigger script that runs as root")
+    if rerun:
+        notices.append(
+            "This release also changes " + " and ".join(rerun) + ". Run ./install.sh --no-kiosk once on the Pi "
+            "to install it (the dashboard update itself is already applied)."
+        )
+    try:
+        if not chromium():
+            notices.append(
+                "Chromium is not installed, so the full-screen kiosk cannot open. "
+                "Run: sudo apt install -y chromium   (then reboot)."
+            )
+    except Exception:  # noqa: BLE001
+        pass
     return notices
+
+
+def _helper_notices(ctx: Context) -> list[str]:
+    return install_notices(ctx.app_dir, installed_helper=ctx.installed_helper)
 
 
 def _rollback_after_failure(
@@ -906,6 +945,7 @@ def build_status(app_dir: Path, config: Mapping[str, Any], current_version: str,
         "latest_version": latest.get("version") if latest else None,
         "rollback_available": prev["available"],
         "previous_version": prev["version"],
+        "system_notices": install_notices(app_dir),
     }
 
 

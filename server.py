@@ -34,8 +34,9 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 import icalutil
 import google_photos
 import updater
+import backup
 
-VERSION = "1.4.0"
+VERSION = "1.4.1"
 APP_DIR = Path(__file__).resolve().parent
 USER_AGENT = (
     "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 "
@@ -87,6 +88,13 @@ WMO_WEATHER = {
 
 log = logging.getLogger("pi-dashboard")
 UPDATE_POST_PATHS = {"/api/update/check", "/api/update/install", "/api/update/rollback"}
+BACKUP_POST_PATHS = {
+    "/api/backup/download",
+    "/api/backup/inspect",
+    "/api/backup/restore",
+    "/api/backup/snapshots/restore",
+}
+BACKUP_MAX_BYTES = 1024 * 1024 * 1024
 
 
 def default_config() -> dict[str, Any]:
@@ -1144,8 +1152,13 @@ class Handler(BaseHTTPRequestHandler):
                 return
             self._json(200, {"ok": True, **updater.build_status(APP_DIR, dash.config, VERSION)})
             return
-        if path in UPDATE_POST_PATHS:
+        if path in UPDATE_POST_PATHS or path in BACKUP_POST_PATHS:
             self._json(405, {"ok": False, "error": "use POST"}, headers={"Allow": "POST"})
+            return
+        if path == "/api/backup/snapshots":
+            if not self._require_auth():
+                return
+            self._json(200, {"ok": True, "snapshots": backup.list_snapshots(dash.config_path)})
             return
         if path == "/api/geocode":
             if not self._require_auth():
@@ -1251,6 +1264,9 @@ class Handler(BaseHTTPRequestHandler):
         if path in UPDATE_POST_PATHS:
             self._handle_update_post(path)
             return
+        if path in BACKUP_POST_PATHS:
+            self._handle_backup_post(path)
+            return
         self._json(404, {"ok": False, "error": "not found"})
 
     def do_DELETE(self) -> None:  # noqa: N802
@@ -1313,6 +1329,119 @@ class Handler(BaseHTTPRequestHandler):
             self._json(status, {"ok": False, "error": str(exc)})
             return
         self._json(202, {"ok": True, "queued": True, **updater.build_status(APP_DIR, dash.config, VERSION)})
+
+    def _guard_settings_post(self) -> bool:
+        """Same protection as the update endpoints: same-origin + settings auth."""
+        if not updater.request_is_same_origin(dict(self.headers.items())):
+            self._json(403, {"ok": False, "error": "cross-origin or missing X-Requested-With header"})
+            return False
+        return self._require_auth()
+
+    def _apply_restored_config(self, incoming: dict[str, Any]) -> dict[str, Any]:
+        """Merge a backup/snapshot config over the defaults (older or newer files both work)."""
+        incoming = dict(incoming)
+        incoming.pop("settings_password_set", None)
+        incoming.pop("ok", None)
+        merged = deep_merge(default_config(), incoming)
+        for key in ("calendars",):
+            if key in incoming:
+                merged[key] = incoming[key]
+        if isinstance(incoming.get("stocks"), dict) and "tickers" in incoming["stocks"]:
+            merged.setdefault("stocks", {})
+            merged["stocks"]["tickers"] = incoming["stocks"]["tickers"]
+        if isinstance(incoming.get("photos"), dict) and "sources" in incoming["photos"]:
+            merged.setdefault("photos", {})
+            merged["photos"]["sources"] = incoming["photos"]["sources"]
+        return merged
+
+    def _commit_config(self, merged: dict[str, Any]) -> None:
+        save_config_file(self.dashboard.config_path, merged)  # snapshots the old one, writes .bak
+        self.dashboard.apply_config(merged)
+        threading.Thread(target=warm_caches, args=(self.dashboard,), daemon=True).start()
+
+    def _handle_backup_post(self, path: str) -> None:
+        if not self._guard_settings_post():
+            return
+        dash = self.dashboard
+        try:
+            body = self._read_body(limit=BACKUP_MAX_BYTES)
+        except ValueError:
+            self._json(413, {"ok": False, "error": "the upload is too large"})
+            return
+        content_type = self.headers.get("Content-Type") or ""
+
+        if path == "/api/backup/download":
+            include_photos = False
+            if body:
+                try:
+                    include_photos = bool(json.loads(body.decode("utf-8") or "{}").get("include_photos"))
+                except (ValueError, AttributeError):
+                    include_photos = False
+            try:
+                data, manifest = backup.build_backup(dash.config_path, VERSION, include_photos=include_photos)
+            except (backup.BackupError, OSError) as exc:
+                self._json(500, {"ok": False, "error": f"could not build the backup: {exc}"})
+                return
+            name = backup.backup_filename(include_photos)
+            self._send(
+                200, data, "application/zip",
+                headers={"Content-Disposition": f'attachment; filename="{name}"'},
+            )
+            return
+
+        if path == "/api/backup/snapshots/restore":
+            try:
+                payload = json.loads(body.decode("utf-8") or "{}")
+            except (ValueError, UnicodeDecodeError):
+                self._json(400, {"ok": False, "error": "invalid JSON"})
+                return
+            try:
+                snap = backup.read_snapshot(dash.config_path, str(payload.get("name") or ""))
+                merged = self._apply_restored_config(snap)
+                self._commit_config(merged)
+            except backup.BackupError as exc:
+                self._json(400, {"ok": False, "error": str(exc)})
+                return
+            except OSError as exc:
+                self._json(500, {"ok": False, "error": f"could not write config: {exc}"})
+                return
+            self._json(200, {"ok": True, "config": dash.editable_config()})
+            return
+
+        # inspect / restore: multipart upload with a "backup" file part
+        if not content_type.lower().startswith("multipart/form-data"):
+            self._json(400, {"ok": False, "error": "expected a file upload (multipart/form-data)"})
+            return
+        try:
+            parts = parse_multipart(content_type, body)
+        except ValueError as exc:
+            self._json(400, {"ok": False, "error": str(exc)})
+            return
+        upload = next((p for p in parts if p.get("filename")), None)
+        if upload is None:
+            self._json(400, {"ok": False, "error": "no file was uploaded"})
+            return
+        try:
+            parsed = backup.parse_backup(upload.get("data") or b"")
+        except backup.BackupError as exc:
+            self._json(400, {"ok": False, "error": str(exc)})
+            return
+        summary = backup.summarize(parsed, default_config(), dash.config, deep_merge)
+        if path == "/api/backup/inspect":
+            self._json(200, {"ok": True, "summary": summary, "filename": upload.get("filename")})
+            return
+
+        # restore
+        try:
+            moved = backup.redirect_outside_paths(parsed, dash.config_path.parent)
+            merged = self._apply_restored_config(parsed["config"])
+            files = backup.plan_and_apply_files(parsed, merged, dash.config_path.parent)
+            files.extend({"kind": "path", "value": m, "action": "redirected"} for m in moved)
+            self._commit_config(merged)
+        except (backup.BackupError, OSError) as exc:
+            self._json(500, {"ok": False, "error": f"restore failed: {exc}"})
+            return
+        self._json(200, {"ok": True, "summary": summary, "files": files, "config": dash.editable_config()})
 
     def _handle_login(self) -> None:
         try:
@@ -1410,9 +1539,13 @@ class Handler(BaseHTTPRequestHandler):
 
 def save_config_file(path: Path, data: dict[str, Any]) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        backup.snapshot_current(path)  # keep the previous settings for "restore previous"
+    except OSError:
+        log.warning("Could not snapshot %s before saving", path)
     if path.exists():
-        backup = path.with_name(path.stem + ".json.bak") if path.suffix.lower() == ".json" else path.with_suffix(path.suffix + ".bak")
-        shutil.copy2(path, backup)
+        bak_path = path.with_name(path.stem + ".json.bak") if path.suffix.lower() == ".json" else path.with_suffix(path.suffix + ".bak")
+        shutil.copy2(path, bak_path)
     tmp = path.with_name(path.name + ".tmp")
     tmp.write_text(json.dumps(data, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
     os.replace(tmp, path)

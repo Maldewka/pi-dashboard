@@ -12,6 +12,8 @@ screenshots/
 # Updater state, backups and build output
 .pi-dashboard-update/
 *.prev
+.snapshots/
+pi-dashboard-backup-*.zip
 dist/
 *.zip
 

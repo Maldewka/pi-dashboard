@@ -170,6 +170,7 @@ Open **http://&lt;pi-ip&gt;:8080/settings** on a phone or PC on the same network
 - Set or remove an optional settings password
 - Turn on or off the optional weekday 9:30 AM Eastern market-open trigger (disabled by default; see below)
 - Check for, install and roll back software updates (see Updating)
+- Download a settings backup, restore one, or go back to an earlier saved version (see Backup and restore your settings)
 
 Save writes `config.json` atomically and keeps a `config.json.bak` backup. The dashboard page checks for config changes every few seconds and reloads itself. Changing `port` or `bind` still needs a service restart (`sudo systemctl restart pi-dashboard`).
 
@@ -302,6 +303,22 @@ sudo systemctl restart pi-dashboard
 
 Bump `VERSION` in `server.py`, commit, then run `scripts/release.sh`. It runs the tests, builds `dist/pi-dashboard-<version>.zip` from the committed files only (no `config.json`, photos or calendars can leak in), checks the zip, pushes, and creates the GitHub release `v<version>` with the zip attached. `scripts/release.sh --build-only` just builds the zip.
 
+## Backup and restore your settings
+
+**Before reflashing the SD card or reinstalling, download a backup.** In **Settings → Backup and restore settings** press **Download backup**. You get one file, `pi-dashboard-backup-YYYYMMDD.zip`, containing your `config.json` and any local calendar (`.ics`) files your settings point at. Tick **Include local photos** to add your local photo folders too (they can be large, so it is off by default). The backup contains your settings password if you set one, so keep the file private.
+
+After reinstalling, open Settings → Backup and restore settings, choose the file, and the page checks it and shows a summary (what is inside, which new settings will get defaults). Press **Restore backup** and confirm. The current settings are saved first as `config.json.bak` and in the earlier-saves list, then the backup is applied. Existing calendar or photo files are never overwritten: if a file with the same name but different content is already there, the backup copy is saved next to it and the restored settings point at that copy. A backup from an older or newer version is merged with the defaults, so missing settings get their defaults. A plain `config.json` file can also be restored.
+
+**Earlier saved settings:** every time settings are saved, the previous `config.json` is kept in `.snapshots/` (the last 10). The list under the backup card lets you restore any of them. Software updates never touch that folder.
+
+The backup and restore buttons use the same protection as saving settings: POST only, same-origin, and the settings password if one is set.
+
+## Chromium and the kiosk
+
+The kiosk needs Chromium. When kiosk setup is enabled and Chromium is missing, `install.sh` now installs it with `apt-get install -y chromium` (falling back to `chromium-browser`) and tells you if that fails. The one-click updater cannot run `apt`, so if Chromium is missing the Settings → Software update card says so and shows `sudo apt install -y chromium`.
+
+On some desktops both the labwc autostart and `~/.config/autostart/pi-dashboard-kiosk.desktop` start the kiosk at login. `kiosk/chromium-kiosk.sh` now takes a lock, so a second copy exits quietly instead of opening a second browser.
+
 ## Market-open trigger (optional)
 
 A weekday **9:30 AM America/New_York** (8:30 AM Central) oneshot can POST to the paper-trading dashboard when you are ready to arm it. It is **setup only and ships disabled**. The installer does not enable the timer, does not create a secret, and does not connect to a broker. The trigger endpoint may return 404 until it is built; that is expected.
@@ -403,6 +420,7 @@ pi-dashboard/
   static/chalkboard.jpg     # Bundled chalkboard texture
   static/fonts/             # Architects Daughter (SIL OFL) for offline use
   updater.py                # One-click updater (GitHub Releases), runner + helpers
+  backup.py                 # Settings backup/restore and local snapshots
   bin/greenline-trigger     # Optional market-open trigger (disabled by default)
   bin/pi-dashboard-update-helper  # Root helper for updates (3 fixed verbs, via sudoers)
   scripts/release.sh        # Build the release zip and publish a GitHub release
