@@ -37,7 +37,7 @@ import updater
 import backup
 import seasonal
 
-VERSION = "1.5.2"
+VERSION = "1.5.3"
 APP_DIR = Path(__file__).resolve().parent
 USER_AGENT = (
     "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 "

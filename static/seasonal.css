@@ -320,7 +320,7 @@ body.theme-glass #season-decor .top-bg { left: 0; }
   height: 4.4vh;
 }
 
-/* ---- Halloween pumpkins: proposed top background (preview for v1.5.3) ----
+/* ---- Halloween pumpkins: top background (v1.5.3) ----
    Same placement as the Christmas bells: faint pumpkins behind the weekday header
    and the top of the first week, in the calendar area.  The bottom corner pumpkin
    was clipped by the bottom strip and the right edge, so it is not drawn here.

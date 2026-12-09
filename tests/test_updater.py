@@ -104,7 +104,7 @@ class VersionTests(unittest.TestCase):
         self.assertTrue(updater.is_newer("1.5.0-rc.10", "1.5.0-rc.9"))
 
     def test_server_version_matches_this_release(self) -> None:
-        self.assertEqual(server.VERSION, "1.5.2")
+        self.assertEqual(server.VERSION, "1.5.3")
         self.assertEqual(updater.read_version(ROOT / "server.py"), server.VERSION)
 
 
@@ -726,7 +726,7 @@ class EndpointTests(unittest.TestCase):
         self.queued: list = []
         self.checks = 0
         self.release = {
-            "tag": "v1.5.3", "version": "1.5.3", "name": "x", "notes": "Fixes", "html_url": "u", "published_at": "",
+            "tag": "v1.5.4", "version": "1.5.4", "name": "x", "notes": "Fixes", "html_url": "u", "published_at": "",
             "asset": {"kind": "asset", "name": "a.zip", "url": GOOD_URL, "size": 1, "sha256": None},
         }
         self._orig_warm = server.warm_caches
@@ -779,12 +779,12 @@ class EndpointTests(unittest.TestCase):
 
     def test_health_reports_new_version(self) -> None:
         status, data, _ = self.call("GET", "/api/health", {})
-        self.assertEqual((status, data["version"]), (200, "1.5.2"))
+        self.assertEqual((status, data["version"]), (200, "1.5.3"))
 
     def test_status_endpoint(self) -> None:
         status, data, _ = self.call("GET", "/api/update/status", {})
         self.assertEqual(status, 200)
-        self.assertEqual(data["version"], "1.5.2")
+        self.assertEqual(data["version"], "1.5.3")
         self.assertEqual(data["repo"], "Maldewka/pi-dashboard")
         self.assertFalse(data["update_available"])
         self.assertFalse(data["running"])
@@ -818,13 +818,13 @@ class EndpointTests(unittest.TestCase):
         status, data, _ = self.call("POST", "/api/update/check", {**self.HDR, "Origin": f"http://127.0.0.1:{self.port}"})
         self.assertEqual(status, 200, data)
         self.assertTrue(data["update_available"])
-        self.assertEqual(data["latest_version"], "1.5.3")
+        self.assertEqual(data["latest_version"], "1.5.4")
         self.assertEqual(data["checked"]["latest"]["notes"], "Fixes")
         status, data, _ = self.call("POST", "/api/update/install")
         self.assertEqual(status, 202, data)
         self.assertEqual(len(self.queued), 1)
         job = self.queued[0]
-        self.assertEqual((job["action"], job["version"], job["tag"]), ("install", "1.5.3", "v1.5.3"))
+        self.assertEqual((job["action"], job["version"], job["tag"]), ("install", "1.5.4", "v1.5.4"))
         self.assertEqual(job["asset"]["url"], GOOD_URL)
 
     def test_install_ignores_client_supplied_urls(self) -> None:
@@ -832,7 +832,7 @@ class EndpointTests(unittest.TestCase):
         status, _, _ = self.call("POST", "/api/update/install", body=body)
         self.assertEqual(status, 202)
         self.assertEqual(self.queued[0]["asset"]["url"], GOOD_URL)
-        self.assertEqual(self.queued[0]["version"], "1.5.3")
+        self.assertEqual(self.queued[0]["version"], "1.5.4")
 
     def test_install_when_up_to_date_is_refused(self) -> None:
         self.release["version"] = "1.4.0"

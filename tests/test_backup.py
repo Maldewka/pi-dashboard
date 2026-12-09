@@ -505,7 +505,7 @@ class NoticeTests(unittest.TestCase):
             self.assertEqual(updater.install_notices(app, installed_helper=inst_helper, installed_greenline=inst_green, chromium=lambda: True), [])
 
     def test_version_is_1_4_1(self) -> None:
-        self.assertEqual(server.VERSION, "1.5.2")
+        self.assertEqual(server.VERSION, "1.5.3")
 
 
 if __name__ == "__main__":

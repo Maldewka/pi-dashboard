@@ -284,6 +284,32 @@ class ContrastTests(unittest.TestCase):
         self.assertRegex(block, r"height:\s*4\.4vh")
 
 
+    def test_halloween_pumpkins_are_top_background_and_share_the_row(self):
+        """Pumpkins sit in the top background like the bells, and the clipped corner pumpkin is gone."""
+        html = (ROOT / "static" / "index.html").read_text(encoding="utf-8")
+        css = (ROOT / "static" / "seasonal.css").read_text(encoding="utf-8")
+        bats = re.search(r"bats:\s*(.+),", html).group(1)
+        self.assertIn('class="region top-bg"', bats)
+        self.assertIn('class="pumpkin-top"', bats)
+        self.assertNotIn("corner br pumpkin", bats)
+        block = re.search(r"#season-decor \.top-bg \.pumpkin-top \{(.*?)\}", css, re.S).group(1)
+        self.assertIn("flex: 1 1 0", block)
+        self.assertIn("min-width: 0", block)
+
+    def test_text_over_halloween_pumpkins_meets_contrast(self):
+        """Faint orange pumpkins behind the weekday header must keep text >= 4.5:1."""
+        css = (ROOT / "static" / "seasonal.css").read_text(encoding="utf-8")
+        block = re.search(r"#season-decor \.top-bg \.pumpkin-top \{(.*?)\}", css, re.S).group(1)
+        opacity = float(re.search(r"opacity:\s*([0-9.]+)", block).group(1))
+        self.assertLessEqual(opacity, 0.38)
+        pumpkin = contrast.parse_color("#ff9d3d")
+        pal = seasonal.palette("halloween")
+        for bg_key in ("bg", "bg2"):
+            blended = contrast.over((*pumpkin[:3], opacity), contrast.parse_color(pal[bg_key]))
+            for fg_key in ("text", "muted"):
+                ratio = contrast.contrast_ratio(pal[fg_key], blended)
+                self.assertGreaterEqual(ratio, self.NORMAL, f"{fg_key} over pumpkins on {bg_key} = {ratio:.2f}")
+
 
 if __name__ == "__main__":
     unittest.main()
