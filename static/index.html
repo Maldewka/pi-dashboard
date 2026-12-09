@@ -373,9 +373,11 @@
     body.theme-glass #month-title h2 { font-size: 15px; letter-spacing: 0.14em; text-transform: uppercase; color: var(--muted); }
     body.theme-glass #agenda-list { overflow: hidden; min-height: 0; }
   </style>
+  <link rel="stylesheet" href="/static/seasonal.css" />
 </head>
 <body class="theme-chalkboard pos-under_clock">
   <div id="vignette"></div>
+  <div id="season-decor" aria-hidden="true"></div>
   <div id="app">
     <aside id="left">
       <header id="clock-block">
@@ -471,6 +473,118 @@
         $("ampm").textContent = (get("dayPeriod") || "").toUpperCase();
       }
       $("date").textContent = get("weekday") + ", " + get("month") + " " + get("day");
+    }
+
+    // ---- Seasonal themes ----
+    const SEASON_CLASSES_PREFIX = ["season-", "decor-"];
+    const SCRIPT_DISPLAY = new Set(["Mountains of Christmas", "Satisfy"]);
+    let seasonalApplied = "";
+
+    function parseCssColor(value) {
+      const v = String(value || "").trim();
+      let m = /^#([0-9a-f]{3})$/i.exec(v);
+      if (m) return [0, 1, 2].map((i) => parseInt(m[1][i] + m[1][i], 16)).concat([1]);
+      m = /^#([0-9a-f]{6})([0-9a-f]{2})?$/i.exec(v);
+      if (m) {
+        const h = m[1];
+        const a = m[2] ? parseInt(m[2], 16) / 255 : 1;
+        return [parseInt(h.slice(0, 2), 16), parseInt(h.slice(2, 4), 16), parseInt(h.slice(4, 6), 16), a];
+      }
+      m = /^rgba?\(\s*([\d.]+)\s*,\s*([\d.]+)\s*,\s*([\d.]+)\s*(?:,\s*([\d.]+)\s*)?\)$/i.exec(v);
+      if (m) return [Number(m[1]), Number(m[2]), Number(m[3]), m[4] == null ? 1 : Number(m[4])];
+      return null;
+    }
+    function relLum(c) {
+      const lin = (x) => { x /= 255; return x <= 0.04045 ? x / 12.92 : Math.pow((x + 0.055) / 1.055, 2.4); };
+      return 0.2126 * lin(c[0]) + 0.7152 * lin(c[1]) + 0.0722 * lin(c[2]);
+    }
+    function contrastRatio(a, b) {
+      const l1 = relLum(a), l2 = relLum(b);
+      return (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05);
+    }
+    // Event chips use each calendar's own colour; pick black or white text, whichever
+    // contrasts more (always >= 4.58:1). Translucent chip colours are composited over the page.
+    function readableTextOn(bgValue, behindValue) {
+      let bg = parseCssColor(bgValue);
+      if (!bg) return "";
+      if (bg[3] < 1) {
+        const behind = parseCssColor(behindValue) || [21, 36, 60, 1];
+        bg = [0, 1, 2].map((i) => bg[i] * bg[3] + behind[i] * (1 - bg[3])).concat([1]);
+      }
+      const white = [255, 255, 255, 1], black = [10, 10, 10, 1];
+      return contrastRatio(white, bg) >= contrastRatio(black, bg) ? "#ffffff" : "#000000";
+    }
+    function chipStyle(color) {
+      if (!color) return "";
+      const css = getComputedStyle(document.body);
+      const behind = (css.getPropertyValue("--season-bg") || "").trim() || "#15243c";
+      const fg = readableTextOn(color, behind);
+      return `style="background:${escapeHtml(color)};${fg ? `color:${fg};` : ""}"`;
+    }
+
+    function buildDecor(kind) {
+      const root = $("season-decor");
+      if (!root) return;
+      const band = (html) => `<div class="region band">${html}</div>`;
+      const top = (html) => `<div class="region top-strip">${html}</div>`;
+      const parts = {
+        snow: band(`<div class="layer snow"></div>`),
+        lights: top(`<div class="edge-top"></div>`) + band(`<div class="layer snow"></div>`),
+        hearts: band(`<div class="layer float"></div>`),
+        blossoms: band(`<div class="layer float"></div>`),
+        clovers: band(`<div class="layer float"></div>`),
+        eggs: band(`<div class="layer float"></div>`),
+        sun: "",  // a corner glow would sit on the calendar headers; summer relies on its palette
+        fireworks: band(`<div class="burst b1"></div><div class="burst b2"></div><div class="burst b3"></div>`),
+        leaves: band(`<div class="layer float"></div>`),
+        bats: band(`<div class="layer float"></div><div class="corner br pumpkin"></div>`),
+      };
+      root.innerHTML = parts[kind] || "";
+    }
+
+    function applySeasonal() {
+      const S = (state.cfg && state.cfg.seasonal) || {};
+      const params = new URLSearchParams(location.search);
+      const preview = params.get("season");
+      let active = S.active || "default";
+      if (preview === "default" || preview === "off") active = "default";
+      else if (preview && (S.themes || []).some((t) => t.id === preview)) active = preview;
+      const meta = (S.themes || []).find((t) => t.id === active) || {};
+      const pal = active === "default" ? null : (meta.palette || S.palette || null);
+      const body = document.body;
+      [...body.classList].forEach((c) => {
+        if (SEASON_CLASSES_PREFIX.some((p) => c.startsWith(p)) || ["seasonal", "seasonal-themefont", "display-script", "decor-on", "no-anim"].includes(c)) {
+          body.classList.remove(c);
+        }
+      });
+      const root = document.documentElement.style;
+      ["--season-bg", "--season-bg2", "--text", "--muted", "--accent", "--chip", "--up", "--down", "--decor-color", "--display-font", "--line"].forEach((k) => root.removeProperty(k));
+      const decorRoot = $("season-decor");
+      if (active === "default" || !pal) {
+        if (decorRoot) decorRoot.innerHTML = "";
+        seasonalApplied = "default";
+        return;
+      }
+      body.classList.add("seasonal", "season-" + active);
+      const map = { "--season-bg": pal.bg, "--season-bg2": pal.bg2, "--text": pal.text, "--muted": pal.muted,
+        "--accent": pal.accent, "--chip": pal.chip, "--up": pal.up, "--down": pal.down, "--decor-color": pal.decor };
+      Object.entries(map).forEach(([k, v]) => { if (v) root.setProperty(k, v); });
+      if (S.font !== "default" && meta.display_font) {
+        body.classList.add("seasonal-themefont");
+        root.setProperty("--display-font", `"${meta.display_font}", var(--body-font)`);
+        if (SCRIPT_DISPLAY.has(meta.display_font)) body.classList.add("display-script");
+      } else {
+        // "default" font choice: readable body font everywhere, including the clock
+        body.classList.add("seasonal-themefont");
+        root.setProperty("--display-font", "var(--body-font)");
+      }
+      const decor = meta.decor || "";
+      if (S.decorations !== false && decor) {
+        body.classList.add("decor-on", "decor-" + decor);
+      }
+      if (S.animations === false) body.classList.add("no-anim");
+      if (seasonalApplied !== active + ":" + decor) buildDecor(decor);
+      seasonalApplied = active + ":" + decor;
     }
 
     async function getJSON(url) {
@@ -636,7 +750,7 @@
             if (!e.all_day && e.start_iso && e.start_iso.slice(0, 10) === iso) {
               when = formatTime(e.start_iso, tz, clock);
             }
-            const color = e.color ? `style="background:${escapeHtml(e.color)};"` : "";
+            const color = chipStyle(e.color);
             return `<div class="chip" ${color}>${when ? `<span class="when">${escapeHtml(when)}</span>` : ""}${escapeHtml(e.summary)}</div>`;
           }).join("")}</div>`;
         }
@@ -742,6 +856,27 @@
       document.querySelectorAll(".stocks-slot").forEach((el) => { el.innerHTML = html; });
     }
 
+    // Shuffled playback order so large albums don't always start with the oldest
+    // photos. Only an index array is kept (tiny even for 20k photos).
+    function shuffleOrder(n) {
+      const order = Array.from({ length: n }, (_, i) => i);
+      for (let i = n - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [order[i], order[j]] = [order[j], order[i]];
+      }
+      return order;
+    }
+    function photoSignature(photos) {
+      if (!photos.length) return "0";
+      return photos.length + ":" + photos[0].url + ":" + photos[photos.length - 1].url;
+    }
+    function currentPhoto() {
+      const photos = state.photos;
+      if (!photos.length) return null;
+      if (!state.photoOrder || state.photoOrder.length !== photos.length) state.photoOrder = shuffleOrder(photos.length);
+      return photos[state.photoOrder[state.photoIndex % photos.length]];
+    }
+
     function showPhoto(index) {
       const photos = state.photos;
       const root = $("slides");
@@ -750,14 +885,15 @@
         root.style.background = "transparent";
         return;
       }
-      const photo = photos[index % photos.length];
+      const photo = currentPhoto();
       let slides = root.querySelectorAll(".slide");
       if (slides.length === 0) {
         root.innerHTML = `<div class="slide"></div><div class="slide"></div>`;
         slides = root.querySelectorAll(".slide");
       }
-      const next = slides[index % 2 === 0 ? 0 : 1];
-      const prev = slides[index % 2 === 0 ? 1 : 0];
+      const slot = state.photoIndex % 2;
+      const next = slides[slot];
+      const prev = slides[1 - slot];
       next.style.backgroundImage = `url("${photo.url}")`;
       next.classList.add("on");
       prev.classList.remove("on");
@@ -774,7 +910,25 @@
     }
     async function loadPhotos() {
       const data = await getJSON("/api/photos");
-      state.photos = data.photos || [];
+      const photos = data.photos || [];
+      const sig = photoSignature(photos);
+      if (sig === state.photoSig && state.slideTimer) {
+        state.photos = photos;  // same set: keep the current position and timer
+        return;
+      }
+      const showing = currentPhoto();
+      state.photos = photos;
+      state.photoSig = sig;
+      state.photoOrder = shuffleOrder(photos.length);
+      state.photoIndex = 0;
+      if (showing) {
+        // keep showing the current photo if it is still in the album
+        const at = photos.findIndex((p) => p.url === showing.url);
+        if (at >= 0) {
+          const pos = state.photoOrder.indexOf(at);
+          if (pos > 0) [state.photoOrder[0], state.photoOrder[pos]] = [state.photoOrder[pos], state.photoOrder[0]];
+        }
+      }
       startSlideshow((state.cfg && state.cfg.photo_interval_seconds) || 30);
     }
 
@@ -793,6 +947,7 @@
         state.revision = cfg.config_revision;
         state.version = cfg.version;
         applyLayout();
+        applySeasonal();
       } catch (e) { console.warn(e); }
       tickClock();
       await Promise.all([
@@ -819,6 +974,10 @@
           const cfg = await getJSON("/api/config");
           if (state.revision != null && cfg.config_revision && cfg.config_revision !== state.revision) location.reload();
           if (state.version && cfg.version && cfg.version !== state.version) location.reload();
+          // Auto themes change at midnight without a config save: re-apply when the resolved theme changes.
+          const before = JSON.stringify((state.cfg && state.cfg.seasonal) || null);
+          state.cfg = Object.assign({}, state.cfg || {}, cfg);
+          if (JSON.stringify(cfg.seasonal || null) !== before) applySeasonal();
         } catch (e) {}
       }, 5000));
     }

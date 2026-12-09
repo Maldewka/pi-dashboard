@@ -119,9 +119,15 @@ The official Google Photos Library API stopped allowing apps to read a personal 
 1. In the Google Photos app or website, open the album.
 2. Tap **Share** → **Create link** (anyone with the link can view).
 3. Paste `https://photos.app.goo.gl/…` or `https://photos.google.com/share/…` into **Settings → Photos**, or into `photos.sources`.
-4. Press **Test album**. The page should report how many photos it found.
+4. Press **Test album**. The page reports the total number of photos in the album.
 
-The server fetches the public share page, reads the `lh3.googleusercontent.com` image URLs, and requests them at `=w1920-h1080` (configurable via `image_size`). The album’s photo list is cached for `album_refresh_seconds` (default one hour). If `cache_images` is true (the default), each image is also saved under `cache/google-photos/` so the slideshow can keep running if the network drops briefly.
+The share page Google returns only contains about the first 300 photos. The dashboard reads the paging token and the album id / key from that page, then calls the same PhotosUi `batchexecute` paging request the website uses when you scroll, following the tokens until none are left. Limits: at most 20,000 photos, a short polite pause between pages, a timeout per request, and retries for temporary network errors. The full list is cached for `photos.album_refresh_seconds` (default 1 hour) and refreshed in the background, so the slideshow is not held up. The first page is shown while the rest loads. If paging fails, the photos already found are kept and the warning is logged once.
+
+**Settings → Photos → Test album** reports the total number of photos loaded (and the number of pages), plus a warning if the rest could not be loaded.
+
+The slideshow plays photos in a shuffled order across the whole album, and only keeps an index list in memory. With `cache_images` on, an album image is downloaded to `cache/google-photos/` only when the slideshow shows it; the dashboard never downloads every photo of a large album.
+
+The server fetches the public share page, reads the `lh3.googleusercontent.com` image URLs, and requests them at `=w1920-h1080` (configurable via `image_size`). If `cache_images` is true (the default), each image the slideshow shows is also saved under `cache/google-photos/` so the slideshow can keep running if the network drops briefly.
 
 If `sources` is omitted, the server falls back to the single `photos.folder` directory, so older config files keep working.
 
@@ -303,6 +309,44 @@ sudo systemctl restart pi-dashboard
 
 Bump `VERSION` in `server.py`, commit, then run `scripts/release.sh`. It runs the tests, builds `dist/pi-dashboard-<version>.zip` from the committed files only (no `config.json`, photos or calendars can leak in), checks the zip, pushes, and creates the GitHub release `v<version>` with the zip attached. `scripts/release.sh --build-only` just builds the zip.
 
+## Seasonal themes
+
+The dashboard can change its colours, the big clock font and small decorations with the season or holiday.
+
+**Settings → Seasonal themes**
+
+- **Seasonal theme**: *Auto (by date)* (default, including for existing installs), *Off* (the default look) or one fixed theme.
+- **Clock font**: *Theme display font* uses the theme's decorative font on the big clock and the big weather temperature only, or *Plain Nunito*.
+- **Show decorations** and **Animate them** (turn animation off for a still decoration; the browser's reduced-motion setting is also respected).
+- Preview swatches show each theme's background, clock font, date range and contrast ratio. Click a swatch to select that theme.
+- **Edit date ranges** lets you change the windows. They live in `config.json` under `layout.seasonal`.
+
+| Theme | Auto dates (dashboard timezone) |
+|---|---|
+| Christmas | Dec 1 – Dec 26 |
+| Winter | Dec 27 – Feb 29, except Valentine's |
+| Valentine's | Feb 1 – Feb 14 |
+| Spring | Mar 1 – May 31, except St. Patrick's and Easter |
+| St. Patrick's | Mar 10 – Mar 17 |
+| Easter | Palm Sunday – Easter Monday (Easter is computed each year) |
+| Summer | Jun 1 – Aug 31, except the 4th of July week |
+| 4th of July | Jul 1 – Jul 7 |
+| Fall | Sep 1 – Nov 30, except Halloween and Thanksgiving |
+| Halloween | Oct 1 – Oct 31 |
+| Thanksgiving | Monday of Thanksgiving week – the Sunday after (Thanksgiving = 4th Thursday of November) |
+
+Holidays take priority over seasons, in this order: Christmas, Halloween, Thanksgiving, July 4th, Valentine's, St. Patrick's, Easter. The order is editable in `layout.seasonal.holiday_order`.
+
+The seasonal setting is separate from **Display → Theme** (Chalkboard / Glass layout), so choosing a seasonal theme never changes your layout.
+
+**Readability.** Every seasonal palette is a dark background with light text. Body text, calendar events and small labels always use the bundled Nunito font; decorative fonts are only used on the big clock and big temperature. Calendar event chips use each calendar's own colour, and the chip text switches between white and black, whichever contrasts more. In the Glass layout, where photos fill the background, a dark scrim sits between the photo and the text. `tests/test_seasonal.py` checks WCAG AA contrast (4.5:1 normal text, 3:1 large text) for every palette and fails if any pair is below it.
+
+Decorations are drawn behind the content and masked to strips where no text is drawn (the top edge for Christmas lights, the bottom strip under the calendar for leaves, bats, snow and so on), at low opacity. They are plain CSS, with no canvas or heavy JavaScript.
+
+Fonts are bundled in `static/fonts/` (about 244 KB total, latin subset, woff2) so the dashboard works offline: Nunito SemiBold/Bold (body), Mountains of Christmas, Satisfy, Cinzel SemiBold, Bungee (big clock), plus the existing Architects Daughter. Licences are in the same folder (SIL Open Font License or Apache 2.0).
+
+The TV picks up a theme change within a few seconds, the same way it reloads after other settings changes, and Auto switches at midnight in the dashboard timezone without a manual reload.
+
 ## Backup and restore your settings
 
 **Before reflashing the SD card or reinstalling, download a backup.** In **Settings → Backup and restore settings** press **Download backup**. You get one file, `pi-dashboard-backup-YYYYMMDD.zip`, containing your `config.json` and any local calendar (`.ics`) files your settings point at. Tick **Include local photos** to add your local photo folders too (they can be large, so it is off by default). The backup contains your settings password if you set one, so keep the file private.
@@ -418,7 +462,10 @@ pi-dashboard/
   static/index.html         # Dashboard UI
   static/settings.html      # Settings GUI
   static/chalkboard.jpg     # Bundled chalkboard texture
-  static/fonts/             # Architects Daughter (SIL OFL) for offline use
+  static/fonts/             # Bundled fonts + licences (Architects Daughter, Nunito, display fonts)
+  static/seasonal.css       # Seasonal palettes, display fonts and decorations
+  seasonal.py               # Seasonal theme date ranges (Auto mode) and palettes
+  contrast.py               # WCAG contrast helpers used by the contrast tests
   updater.py                # One-click updater (GitHub Releases), runner + helpers
   backup.py                 # Settings backup/restore and local snapshots
   bin/greenline-trigger     # Optional market-open trigger (disabled by default)
@@ -451,7 +498,7 @@ pi-dashboard/
 
 **Photos do not appear.** Check the folder path (relative to `config.json`), file extensions, and permissions for the user running the service. Hidden files (names starting with `.`) are skipped. `/api/photos` lists what the server can see.
 
-**Google Photos album is empty or errors.** The link must be a *shared album* created with Share → Create link (`photos.app.goo.gl/…` or `photos.google.com/share/…`). A personal library URL or an album that is not shared will not work — Google no longer lets third-party apps read a private library (March 2025). Press Test album on the settings page; the error message is also in `/api/photos`. Very large albums may only expose the photos Google includes on the initial public share page. If images show once then vanish while offline, confirm `cache_images` is enabled and that `cache/google-photos/` is writable.
+**Google Photos album is empty or errors.** The link must be a *shared album* created with Share → Create link (`photos.app.goo.gl/…` or `photos.google.com/share/…`). A personal library URL or an album that is not shared will not work — Google no longer lets third-party apps read a private library (March 2025). Press Test album on the settings page; the error message is also in `/api/photos`. Large albums are loaded in full: the dashboard follows the same paging the Google Photos website uses when you scroll, so albums with thousands of photos (back to 2017, for example) are included. If paging fails part-way, the photos already found stay in the slideshow and Test album shows a warning such as "showing first 600, could not load the rest". If images show once then vanish while offline, confirm `cache_images` is enabled and that `cache/google-photos/` is writable.
 
 **Wrong clock.** The browser displays time in `timezone` from the config, not the Pi’s local zone — but you should still set the Pi’s timezone (`sudo raspi-config` or `timedatectl`) so ICS timestamps and logs stay consistent.
 

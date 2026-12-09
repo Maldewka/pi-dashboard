@@ -35,8 +35,9 @@ import icalutil
 import google_photos
 import updater
 import backup
+import seasonal
 
-VERSION = "1.4.1"
+VERSION = "1.5.0"
 APP_DIR = Path(__file__).resolve().parent
 USER_AGENT = (
     "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 "
@@ -158,6 +159,7 @@ def default_config() -> dict[str, Any]:
             "left_column_width_percent": 30,
             "photo_fit": "cover",
             "stocks_position": "under_clock",
+            "seasonal": seasonal.default_seasonal_config(),
         },
     }
 
@@ -249,6 +251,9 @@ class Dashboard:
         self.sessions_lock = threading.Lock()
         self.album_lock = threading.Lock()
         self.album_cache: dict[str, dict[str, Any]] = {}
+        self.album_loading: set[str] = set()
+        self.album_threads: dict[str, threading.Thread] = {}
+        self.album_warned: set[tuple[str, str]] = set()
         self.album_url_index: dict[str, str] = {}
         self._warm_running = False
         self.apply_config(config, reset_revision=True)
@@ -358,6 +363,7 @@ class Dashboard:
             },
             "calendar_days_ahead": int(self.config.get("calendar_days_ahead") or 21),
             "layout": self.layout(),
+            "seasonal": seasonal.public_state(self.layout(), str(self.tz)),
             "config_revision": self.config_revision,
             "window_start": window_start.isoformat(),
             "window_end": window_end.isoformat(),
@@ -634,17 +640,104 @@ class Dashboard:
 
         threading.Thread(target=run, daemon=True, name="photo-cache").start()
 
-    def get_shared_album(self, url: str, force: bool = False) -> dict[str, Any]:
+    def get_shared_album(self, url: str, force: bool = False, wait: bool = False) -> dict[str, Any]:
+        """Return the cached full album list, refreshing it in the background when stale.
+
+        The slideshow polls /api/photos, so this never blocks on paging through a
+        large album: a background thread loads every page and swaps the list in
+        when done.  ``wait=True`` (settings Test album) blocks until it finishes.
+        """
         photos_cfg = self.config.get("photos") or {}
         ttl = max(60, int(photos_cfg.get("album_refresh_seconds") or 3600))
         size = str(photos_cfg.get("image_size") or "w1920-h1080")
+        thread = None
         with self.album_lock:
             entry = self.album_cache.get(url)
-            if not force and entry and entry.get("ok") and (time.time() - entry.get("fetched_at", 0) < ttl):
-                return dict(entry)
-            stale = dict(entry) if entry and entry.get("ok") else None
+            fresh = bool(entry and entry.get("ok") and (time.time() - entry.get("fetched_at", 0) < ttl))
+            if entry and entry.get("failed_at") and time.time() - entry["failed_at"] < min(ttl, 300):
+                fresh = True  # back off after a failure instead of retrying on every poll
+            running = url in self.album_loading
+            if (force or not fresh) and not running:
+                self.album_loading.add(url)
+                thread = threading.Thread(target=self._load_full_album, args=(url, size), daemon=True, name="album-load")
+                self.album_threads[url] = thread
+            elif wait and running:
+                thread = self.album_threads.get(url)
+        if thread is not None:
+            if thread.ident is None:
+                thread.start()
+            if wait:
+                thread.join()
+        with self.album_lock:
+            entry = self.album_cache.get(url)
+            loading = url in self.album_loading
+            if entry is not None:
+                out = dict(entry)
+                out["loading"] = loading
+                return out
+        return {
+            "ok": True,
+            "error": None,
+            "title": "",
+            "photos": [],
+            "count": 0,
+            "fetched_at": 0,
+            "url": url,
+            "stale": False,
+            "loading": loading,
+            "complete": False,
+            "warning": None,
+        }
+
+    def _publish_partial_album(self, url: str, first: dict[str, Any], size: str) -> None:
+        """Show the first page right away while the remaining pages load."""
+        with self.album_lock:
+            old = self.album_cache.get(url)
+            if old and old.get("ok") and len(old.get("photos") or []) >= len(first.get("photos") or []):
+                return
+            self.album_cache[url] = {
+                "ok": True, "error": None, "title": first.get("title") or "",
+                "photos": list(first.get("photos") or []), "count": len(first.get("photos") or []),
+                "fetched_at": 0, "url": url, "stale": False, "complete": False,
+                "warning": None, "partial": True,
+            }
+            for rec in first.get("photos") or []:
+                self.album_url_index[self._album_cache_id(rec["url"])] = google_photos.with_size(rec["url"], size)
+
+    def _load_full_album(self, url: str, size: str) -> None:
         try:
-            result = google_photos.fetch_shared_album(url, getter=lambda u, timeout=25: http_get(u, timeout=timeout))
+            try:
+                result = google_photos.fetch_full_shared_album(
+                    url, on_first_page=lambda first: self._publish_partial_album(url, first, size)
+                )
+            except Exception as exc:  # noqa: BLE001
+                log.warning("Google Photos album failed (%s): %s", url, exc)
+                with self.album_lock:
+                    old = self.album_cache.get(url)
+                    if old and old.get("ok") and old.get("photos"):
+                        old = dict(old)
+                        old["error"] = str(exc)
+                        old["stale"] = True
+                        old["failed_at"] = time.time()
+                        self.album_cache[url] = old
+                    else:
+                        self.album_cache[url] = {
+                            "ok": False, "error": str(exc), "title": "", "photos": [], "count": 0,
+                            "fetched_at": time.time(), "failed_at": time.time(), "url": url, "stale": False,
+                            "complete": False, "warning": None,
+                        }
+                return
+            warning = result.get("warning")
+            if warning:
+                key = (url, warning)
+                if key not in self.album_warned:
+                    self.album_warned.add(key)
+                    log.warning("Google Photos album %s: %s", url, warning)
+            else:
+                log.info(
+                    "Google Photos album %s: %d photos in %d page(s)",
+                    url, int(result.get("count") or 0), int(result.get("pages") or 1),
+                )
             entry = {
                 "ok": True,
                 "error": None,
@@ -654,29 +747,32 @@ class Dashboard:
                 "fetched_at": time.time(),
                 "url": url,
                 "stale": False,
+                "complete": bool(result.get("complete")),
+                "pages": int(result.get("pages") or 1),
+                "announced_total": result.get("announced_total"),
+                "warning": warning,
             }
             with self.album_lock:
+                old = self.album_cache.get(url)
+                # Never replace a bigger earlier list with a smaller partial one
+                if warning and old and old.get("ok") and len(old.get("photos") or []) > len(entry["photos"]):
+                    old = dict(old)
+                    old["warning"] = warning
+                    old["fetched_at"] = time.time()
+                    entry = old
                 self.album_cache[url] = entry
                 for rec in entry["photos"]:
                     cache_id = self._album_cache_id(rec["url"])
                     self.album_url_index[cache_id] = google_photos.with_size(rec["url"], size)
-            return dict(entry)
-        except Exception as exc:  # noqa: BLE001
-            log.warning("Google Photos album failed (%s): %s", url, exc)
-            if stale:
-                stale["error"] = str(exc)
-                stale["stale"] = True
-                return stale
-            return {
-                "ok": False,
-                "error": str(exc),
-                "title": "",
-                "photos": [],
-                "count": 0,
-                "fetched_at": time.time(),
-                "url": url,
-                "stale": False,
-            }
+        finally:
+            with self.album_lock:
+                self.album_loading.discard(url)
+                self.album_threads.pop(url, None)
+            # The /api/photos response is cached; rebuild it so the new album list shows up.
+            try:
+                self.photos_cache.fetched_at = 0
+            except AttributeError:
+                pass
 
     def fetch_photos(self) -> dict[str, Any]:
         photos_cfg = self.config.get("photos") or {}
@@ -724,6 +820,8 @@ class Dashboard:
                 "count": 0,
                 "error": album.get("error"),
                 "stale": bool(album.get("stale")),
+                "warning": album.get("warning"),
+                "loading": bool(album.get("loading")),
             }
             if album.get("error") and not album.get("photos"):
                 errors.append(f"{label}: {album['error']}")
@@ -753,8 +851,8 @@ class Dashboard:
                 )
                 info["count"] += 1
             sources_out.append(info)
-            if cache_images:
-                self._warm_album_images(album.get("photos") or [], size)
+            # Images are cached on demand by /album-cache/ when the slideshow shows
+            # them, so a 20k-photo album never downloads every image up front.
 
         return {
             "photos": files,
@@ -1083,7 +1181,7 @@ class Handler(BaseHTTPRequestHandler):
         except ValueError as exc:
             self._json(400, {"ok": False, "error": str(exc)})
             return
-        result = self.dashboard.get_shared_album(url, force=True)
+        result = self.dashboard.get_shared_album(url, force=True, wait=True)
         status = 200 if result.get("ok") else 502
         self._json(
             status,
@@ -1092,6 +1190,9 @@ class Handler(BaseHTTPRequestHandler):
                 "count": int(result.get("count") or 0),
                 "title": result.get("title") or "",
                 "error": result.get("error"),
+                "warning": result.get("warning"),
+                "complete": bool(result.get("complete")),
+                "pages": int(result.get("pages") or 1),
                 "url": url,
             },
         )
@@ -1145,7 +1246,7 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/api/settings":
             if not self._require_auth():
                 return
-            self._json(200, {"ok": True, "config": dash.editable_config()})
+            self._json(200, {"ok": True, "config": dash.editable_config(), "public": dash.public_config()})
             return
         if path == "/api/update/status":
             if not self._require_auth():
@@ -1405,7 +1506,7 @@ class Handler(BaseHTTPRequestHandler):
             except OSError as exc:
                 self._json(500, {"ok": False, "error": f"could not write config: {exc}"})
                 return
-            self._json(200, {"ok": True, "config": dash.editable_config()})
+            self._json(200, {"ok": True, "config": dash.editable_config(), "public": dash.public_config()})
             return
 
         # inspect / restore: multipart upload with a "backup" file part

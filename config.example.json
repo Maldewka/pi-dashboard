@@ -59,7 +59,68 @@
     "week_start": "sunday",
     "left_column_width_percent": 30,
     "photo_fit": "cover",
-    "stocks_position": "under_clock"
+    "stocks_position": "under_clock",
+    "seasonal": {
+      "mode": "auto",
+      "font": "theme",
+      "decorations": true,
+      "animations": true,
+      "holiday_order": [
+        "christmas",
+        "halloween",
+        "thanksgiving",
+        "july4",
+        "valentines",
+        "stpatricks",
+        "easter"
+      ],
+      "ranges": {
+        "christmas": {
+          "start": "12-01",
+          "end": "12-26"
+        },
+        "halloween": {
+          "start": "10-01",
+          "end": "10-31"
+        },
+        "thanksgiving": {
+          "before": 3,
+          "after": 3
+        },
+        "july4": {
+          "start": "07-01",
+          "end": "07-07"
+        },
+        "valentines": {
+          "start": "02-01",
+          "end": "02-14"
+        },
+        "stpatricks": {
+          "start": "03-10",
+          "end": "03-17"
+        },
+        "easter": {
+          "before": 7,
+          "after": 1
+        },
+        "spring": {
+          "start": "03-01",
+          "end": "05-31"
+        },
+        "summer": {
+          "start": "06-01",
+          "end": "08-31"
+        },
+        "fall": {
+          "start": "09-01",
+          "end": "11-30"
+        },
+        "winter": {
+          "start": "12-01",
+          "end": "02-29"
+        }
+      }
+    }
   },
   "greenline_trigger": {
     "enabled": false

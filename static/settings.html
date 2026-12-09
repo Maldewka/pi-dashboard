@@ -133,6 +133,7 @@
     .src-status { font-size: 13px; color: var(--muted); min-height: 1.2em; }
     .src-status.ok { color: #8fd4b4; }
     .src-status.err { color: #f0a0a4; }
+    .src-status.warn { color: #f6cf7a; }
     .photos figcaption {
       position: absolute; left: 0; right: 0; bottom: 0;
       font-size: 11px; padding: 4px 6px;
@@ -179,6 +180,25 @@
       .cal-row input[type="color"] { width: 100%; }
       h1 { font-size: 26px; }
     }
+    .season-swatches { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; margin-top: 8px; }
+    .season-swatch { border-radius: 12px; padding: 10px 12px 12px; border: 2px solid transparent; cursor: pointer; min-height: 118px; position: relative; overflow: hidden; }
+    .season-swatch.active { border-color: #ffffff; }
+    .season-swatch .sw-clock { font-size: 34px; line-height: 1; }
+    .season-swatch .sw-name { font-size: 14px; font-weight: 700; margin-top: 6px; font-family: "Nunito", sans-serif; }
+    .season-swatch .sw-range { font-size: 12px; font-family: "Nunito", sans-serif; }
+    .season-swatch .sw-chip { display: inline-block; margin-top: 8px; padding: 3px 8px; border-radius: 4px; font-size: 12px; font-family: "Nunito", sans-serif; font-weight: 700; color: #fff; }
+    .season-swatch .sw-ratio { position: absolute; right: 8px; top: 8px; font-size: 11px; font-family: "Nunito", sans-serif; opacity: 1; }
+    table.season-ranges { width: 100%; border-collapse: collapse; font-size: 14px; }
+    table.season-ranges td, table.season-ranges th { padding: 4px 6px; text-align: left; }
+    table.season-ranges input { width: 90px; }
+  </style>
+  <style>
+    @font-face { font-family: "Nunito"; src: url("/static/fonts/Nunito-SemiBold.woff2") format("woff2"); font-weight: 600; font-display: swap; }
+    @font-face { font-family: "Nunito"; src: url("/static/fonts/Nunito-Bold.woff2") format("woff2"); font-weight: 700; font-display: swap; }
+    @font-face { font-family: "Mountains of Christmas"; src: url("/static/fonts/MountainsOfChristmas-Regular.woff2") format("woff2"); font-display: swap; }
+    @font-face { font-family: "Satisfy"; src: url("/static/fonts/Satisfy-Regular.woff2") format("woff2"); font-display: swap; }
+    @font-face { font-family: "Cinzel"; src: url("/static/fonts/Cinzel-SemiBold.woff2") format("woff2"); font-display: swap; }
+    @font-face { font-family: "Bungee"; src: url("/static/fonts/Bungee-Regular.woff2") format("woff2"); font-display: swap; }
   </style>
 </head>
 <body>
@@ -261,6 +281,41 @@
             </select>
           </div>
         </div>
+      </section>
+
+      <section class="card" id="seasonal-card">
+        <h2>Seasonal themes</h2>
+        <div class="sub" style="margin-bottom:6px">Changes the colours and the big clock font with the season or holiday. Every theme uses light text on a dark background, and all smaller text uses the easy-to-read Nunito font. <b>Auto</b> picks the theme by today's date in your dashboard timezone.</div>
+        <div class="row3">
+          <div>
+            <label for="seasonal_mode">Seasonal theme</label>
+            <select id="seasonal_mode">
+              <option value="auto">Auto (by date)</option>
+              <option value="off">Off (default look)</option>
+            </select>
+          </div>
+          <div>
+            <label for="seasonal_font">Clock font</label>
+            <select id="seasonal_font">
+              <option value="theme">Theme display font (big clock only)</option>
+              <option value="default">Plain Nunito</option>
+            </select>
+          </div>
+          <div>
+            <label>Decorations</label>
+            <div class="checks" style="margin-top:8px">
+              <label><input type="checkbox" id="seasonal_decorations" /> Show decorations</label>
+              <label><input type="checkbox" id="seasonal_animations" /> Animate them</label>
+            </div>
+          </div>
+        </div>
+        <p class="sub" id="seasonal-now" style="margin-top:10px"></p>
+        <div id="seasonal-swatches" class="season-swatches"></div>
+        <details style="margin-top:12px">
+          <summary style="cursor:pointer">Edit date ranges</summary>
+          <div class="sub" style="margin:6px 0">Holidays win over seasons and are checked in this order: <span id="seasonal-order"></span>. Dates are month-day (MM-DD) and may wrap around New Year. Thanksgiving and Easter move every year, so they use days before/after.</div>
+          <table class="season-ranges" id="seasonal-ranges"></table>
+        </details>
       </section>
 
       <section class="card">
@@ -533,7 +588,7 @@
         const status = row.querySelector(".src-status");
         const url = row.querySelector(".s-url").value.trim();
         status.className = "src-status";
-        status.textContent = "Checking…";
+        status.textContent = "Checking… (large albums can take a minute to page through)";
         try {
           const data = await api("/api/photos/test", {
             method: "POST",
@@ -541,8 +596,10 @@
             body: JSON.stringify({ url }),
           });
           const title = data.title ? " in “" + data.title + "”" : "";
-          status.className = "src-status ok";
-          status.textContent = (data.count || 0) + " photo" + (data.count === 1 ? "" : "s") + title;
+          const count = data.count || 0;
+          status.className = "src-status " + (data.warning ? "warn" : "ok");
+          status.textContent = count + " photo" + (count === 1 ? "" : "s") + title +
+            (data.warning ? " — " + data.warning : (data.pages > 1 ? " (loaded in " + data.pages + " pages)" : ""));
           if (data.title && !row.querySelector(".s-name").value.trim()) {
             row.querySelector(".s-name").value = data.title;
           }
@@ -584,6 +641,112 @@
       });
     }
 
+
+    // ---- Seasonal themes ----
+    const seasonalState = { pub: null };
+
+    function sLum(hex) {
+      const h = hex.replace("#", "");
+      const lin = (v) => { v /= 255; return v <= 0.04045 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); };
+      return 0.2126 * lin(parseInt(h.slice(0, 2), 16)) + 0.7152 * lin(parseInt(h.slice(2, 4), 16)) + 0.0722 * lin(parseInt(h.slice(4, 6), 16));
+    }
+    function sContrast(a, b) {
+      const l1 = sLum(a), l2 = sLum(b);
+      return (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05);
+    }
+    function rangeText(t) {
+      const r = t.range || {};
+      if (t.id === "thanksgiving" || t.id === "easter") return `${r.before} days before to ${r.after} after`;
+      return `${r.start} to ${r.end}`;
+    }
+    function renderSeasonalSwatches() {
+      const pub = seasonalState.pub;
+      const box = $("seasonal-swatches");
+      if (!pub || !box) return;
+      const mode = $("seasonal_mode").value;
+      const clockFont = $("seasonal_font").value;
+      const items = [{ id: "default", label: "Default look", palette: null, display_font: "" }].concat(pub.themes || []);
+      box.innerHTML = "";
+      items.forEach((t) => {
+        const pal = t.palette || { bg: "#15243c", bg2: "#1b2c46", text: "#f3f7fb", accent: "#b9d0ee", chip: "#3b5478", muted: "#c9d5e4" };
+        const el = document.createElement("div");
+        el.className = "season-swatch" + ((mode === t.id || (mode === "off" && t.id === "default")) ? " active" : "");
+        el.style.background = `linear-gradient(160deg, ${pal.bg2}, ${pal.bg})`;
+        el.style.color = pal.text;
+        const fam = (clockFont === "theme" && t.display_font) ? `"${t.display_font}", "Nunito", sans-serif` : `"Nunito", sans-serif`;
+        const ratio = Math.min(sContrast(pal.text, pal.bg), sContrast(pal.text, pal.bg2));
+        const chipRatio = sContrast("#ffffff", pal.chip);
+        el.innerHTML = `<div class="sw-ratio" style="color:${pal.muted}">${ratio.toFixed(1)}:1</div>
+          <div class="sw-clock" style="font-family:${fam}">12:45</div>
+          <div class="sw-name">${escapeHtmlS(t.label)}${pub.active === t.id ? " · showing now" : ""}</div>
+          <div class="sw-range" style="color:${pal.muted}">${t.id === "default" ? "Seasonal off" : escapeHtmlS(rangeText(t))}</div>
+          <span class="sw-chip" style="background:${pal.chip}">Event ${chipRatio.toFixed(1)}:1</span>`;
+        el.title = "Use this theme";
+        el.addEventListener("click", () => {
+          $("seasonal_mode").value = t.id === "default" ? "off" : t.id;
+          renderSeasonalSwatches();
+        });
+        box.appendChild(el);
+      });
+      const now = $("seasonal-now");
+      const label = pub.active === "default" ? "the default look" : ((pub.themes || []).find((t) => t.id === pub.active) || {}).label;
+      now.textContent = `Saved setting: ${pub.mode === "auto" ? "Auto" : pub.mode === "off" ? "Off" : "fixed theme"}. On ${pub.today} the TV shows ${label}.`;
+    }
+    ["seasonal_mode", "seasonal_font"].forEach((id) => {
+      const el = document.getElementById(id);
+      if (el) el.addEventListener("change", renderSeasonalSwatches);
+    });
+
+    function escapeHtmlS(s) {
+      return String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+    }
+    function fillSeasonal(c, pub) {
+      seasonalState.pub = (pub && pub.seasonal) || seasonalState.pub;
+      const S = ((c || {}).layout || {}).seasonal || {};
+      const sel = $("seasonal_mode");
+      const themes = (seasonalState.pub && seasonalState.pub.themes) || [];
+      sel.innerHTML = `<option value="auto">Auto (by date)</option><option value="off">Off (default look)</option>` +
+        themes.map((t) => `<option value="${t.id}">${escapeHtmlS(t.label)}</option>`).join("");
+      sel.value = S.mode || "auto";
+      if (!sel.value) sel.value = "auto";
+      $("seasonal_font").value = S.font === "default" ? "default" : "theme";
+      $("seasonal_decorations").checked = S.decorations !== false;
+      $("seasonal_animations").checked = S.animations !== false;
+      $("seasonal-order").textContent = (S.holiday_order || []).map((id) => ((themes.find((t) => t.id === id) || {}).label || id)).join(" › ");
+      const table = $("seasonal-ranges");
+      const ranges = S.ranges || {};
+      let rows = `<tr><th>Theme</th><th>Start / days before</th><th>End / days after</th></tr>`;
+      themes.forEach((t) => {
+        const r = ranges[t.id] || t.range || {};
+        if (t.id === "thanksgiving" || t.id === "easter") {
+          rows += `<tr data-theme="${t.id}" data-kind="offset"><td>${escapeHtmlS(t.label)}</td><td><input class="r-a" type="number" min="0" max="60" value="${Number(r.before || 0)}" /> days before</td><td><input class="r-b" type="number" min="0" max="60" value="${Number(r.after || 0)}" /> days after</td></tr>`;
+        } else {
+          rows += `<tr data-theme="${t.id}" data-kind="md"><td>${escapeHtmlS(t.label)}</td><td><input class="r-a" type="text" inputmode="numeric" placeholder="MM-DD" value="${escapeHtmlS(r.start || "")}" /></td><td><input class="r-b" type="text" inputmode="numeric" placeholder="MM-DD" value="${escapeHtmlS(r.end || "")}" /></td></tr>`;
+        }
+      });
+      table.innerHTML = rows;
+      renderSeasonalSwatches();
+    }
+    function collectSeasonal() {
+      const prev = (((cfg || {}).layout || {}).seasonal) || {};
+      const ranges = JSON.parse(JSON.stringify(prev.ranges || {}));
+      document.querySelectorAll("#seasonal-ranges tr[data-theme]").forEach((tr) => {
+        const id = tr.dataset.theme;
+        const a = tr.querySelector(".r-a").value.trim();
+        const b = tr.querySelector(".r-b").value.trim();
+        if (tr.dataset.kind === "offset") ranges[id] = { before: Number(a || 0), after: Number(b || 0) };
+        else ranges[id] = { start: a, end: b };
+      });
+      return {
+        mode: $("seasonal_mode").value || "auto",
+        font: $("seasonal_font").value || "theme",
+        decorations: $("seasonal_decorations").checked,
+        animations: $("seasonal_animations").checked,
+        holiday_order: prev.holiday_order,
+        ranges,
+      };
+    }
+
     function fillForm(c) {
       cfg = c;
       const L = c.layout || {};
@@ -594,6 +757,7 @@
       $("left_width").value = L.left_column_width_percent || 30;
       $("photo_fit").value = L.photo_fit || "cover";
       $("stocks_position").value = L.stocks_position || "under_clock";
+      fillSeasonal(c, window.__publicCfg);
       document.querySelectorAll("#show-panels input").forEach((box) => {
         const on = (L.show || {})[box.dataset.panel];
         box.checked = on !== false;
@@ -680,6 +844,7 @@
         left_column_width_percent: Number($("left_width").value || 30),
         photo_fit: $("photo_fit").value,
         stocks_position: $("stocks_position").value,
+        seasonal: collectSeasonal(),
       };
       out.greenline_trigger = { enabled: $("greenline_enabled").checked };
       if ($("clear_password").checked) out.settings_password = "";
@@ -697,6 +862,7 @@
 
     async function showSettings() {
       const data = await api("/api/settings");
+      window.__publicCfg = data.public;
       fillForm(data.config);
       $("login").hidden = true;
       $("app").hidden = false;
@@ -738,6 +904,7 @@
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ config: collect() }),
         });
+        if (data.public) window.__publicCfg = data.public;
         fillForm(data.config);
         setStatus("Saved. The dashboard will refresh within a few seconds.", "ok");
       } catch (e) {

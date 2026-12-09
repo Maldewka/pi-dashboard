@@ -1,0 +1,252 @@
+"""Seasonal themes: date mapping, config merge, bundled fonts, WCAG contrast."""
+
+from __future__ import annotations
+
+import json
+import sys
+import unittest
+from datetime import date, datetime, timezone
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+
+import contrast  # noqa: E402
+import seasonal  # noqa: E402
+import server  # noqa: E402
+
+FONTS = ROOT / "static" / "fonts"
+
+
+def auto() -> dict:
+    return seasonal.seasonal_settings({})
+
+
+class HolidayMathTests(unittest.TestCase):
+    def test_easter_known_dates(self):
+        expected = {
+            2024: date(2024, 3, 31),
+            2025: date(2025, 4, 20),
+            2026: date(2026, 4, 5),
+            2027: date(2027, 3, 28),
+            2030: date(2030, 4, 21),
+            2038: date(2038, 4, 25),  # latest possible
+            2285: date(2285, 3, 22),  # earliest possible
+        }
+        for year, day in expected.items():
+            self.assertEqual(seasonal.easter_sunday(year), day, year)
+
+    def test_thanksgiving_known_dates(self):
+        expected = {
+            2024: date(2024, 11, 28),
+            2025: date(2025, 11, 27),
+            2026: date(2026, 11, 26),
+            2027: date(2027, 11, 25),
+        }
+        for year, day in expected.items():
+            self.assertEqual(seasonal.thanksgiving_day(year), day, year)
+            self.assertEqual(day.weekday(), 3)
+
+
+class DateMappingTests(unittest.TestCase):
+    CASES = [
+        (date(2026, 12, 8), "christmas"),
+        (date(2026, 12, 1), "christmas"),
+        (date(2026, 12, 26), "christmas"),
+        (date(2026, 12, 27), "winter"),
+        (date(2026, 12, 31), "winter"),
+        (date(2027, 1, 1), "winter"),
+        (date(2027, 1, 31), "winter"),
+        (date(2028, 2, 29), "winter"),   # leap day
+        (date(2026, 2, 1), "valentines"),
+        (date(2026, 2, 14), "valentines"),
+        (date(2026, 2, 15), "winter"),
+        (date(2026, 3, 1), "spring"),
+        (date(2026, 3, 9), "spring"),
+        (date(2026, 3, 10), "stpatricks"),
+        (date(2026, 3, 17), "stpatricks"),
+        (date(2026, 3, 18), "spring"),
+        (date(2026, 3, 28), "spring"),   # day before Palm Sunday 2026
+        (date(2026, 3, 29), "easter"),   # Palm Sunday
+        (date(2026, 4, 5), "easter"),
+        (date(2026, 4, 6), "easter"),    # Easter Monday
+        (date(2026, 4, 7), "spring"),
+        (date(2026, 5, 31), "spring"),
+        (date(2026, 6, 1), "summer"),
+        (date(2026, 6, 30), "summer"),
+        (date(2026, 7, 1), "july4"),
+        (date(2026, 7, 4), "july4"),
+        (date(2026, 7, 7), "july4"),
+        (date(2026, 7, 8), "summer"),
+        (date(2026, 8, 31), "summer"),
+        (date(2026, 9, 1), "fall"),
+        (date(2026, 9, 30), "fall"),
+        (date(2026, 10, 1), "halloween"),
+        (date(2026, 10, 31), "halloween"),
+        (date(2026, 11, 1), "fall"),
+        (date(2026, 11, 22), "fall"),    # Sunday before Thanksgiving week 2026
+        (date(2026, 11, 23), "thanksgiving"),  # Monday of Thanksgiving week
+        (date(2026, 11, 26), "thanksgiving"),
+        (date(2026, 11, 29), "thanksgiving"),  # Sunday after
+        (date(2026, 11, 30), "fall"),
+    ]
+
+    def test_auto_mapping(self):
+        st = auto()
+        for day, expected in self.CASES:
+            self.assertEqual(seasonal.resolve_theme(st, day), expected, day.isoformat())
+
+    def test_every_day_has_a_theme(self):
+        st = auto()
+        d = date(2024, 1, 1)
+        while d < date(2032, 1, 1):
+            self.assertIn(seasonal.resolve_theme(st, d), seasonal.THEMES, d.isoformat())
+            d = date.fromordinal(d.toordinal() + 1)
+
+    def test_off_and_fixed_modes(self):
+        self.assertEqual(seasonal.resolve_theme(seasonal.seasonal_settings({"seasonal": {"mode": "off"}}), date(2026, 12, 8)), "default")
+        self.assertEqual(seasonal.resolve_theme(seasonal.seasonal_settings({"seasonal": {"mode": "halloween"}}), date(2026, 12, 8)), "halloween")
+        # junk falls back to auto
+        self.assertEqual(seasonal.seasonal_settings({"seasonal": {"mode": "bogus"}})["mode"], "auto")
+
+    def test_editable_ranges(self):
+        st = seasonal.seasonal_settings({"seasonal": {"ranges": {
+            "christmas": {"start": "12-10", "end": "1-6"},
+            "thanksgiving": {"before": 0, "after": 0},
+            "halloween": {"start": "garbage", "end": "10-31"},
+        }}})
+        self.assertEqual(seasonal.resolve_theme(st, date(2026, 12, 8)), "winter")
+        self.assertEqual(seasonal.resolve_theme(st, date(2027, 1, 6)), "christmas")
+        self.assertEqual(seasonal.resolve_theme(st, date(2026, 11, 26)), "thanksgiving")
+        self.assertEqual(seasonal.resolve_theme(st, date(2026, 11, 25)), "fall")
+        self.assertEqual(st["ranges"]["halloween"]["start"], "10-01")  # invalid ignored
+
+    def test_timezone_decides_today(self):
+        # 2026-12-01 03:00 UTC is still Nov 30 in Chicago
+        now = datetime(2026, 12, 1, 3, 0, tzinfo=timezone.utc)
+        self.assertEqual(seasonal.public_state({}, "America/Chicago", now)["active"], "fall")
+        self.assertEqual(seasonal.public_state({}, "UTC", now)["active"], "christmas")
+
+
+class ConfigMergeTests(unittest.TestCase):
+    def test_defaults_for_old_configs(self):
+        old = {"layout": {"theme": "chalkboard", "font": "Architects Daughter"}}
+        merged = server.deep_merge(server.default_config(), old)
+        s = merged["layout"]["seasonal"]
+        self.assertEqual(s["mode"], "auto")
+        self.assertEqual(s["font"], "theme")
+        self.assertTrue(s["decorations"])
+        self.assertTrue(s["animations"])
+        self.assertEqual(merged["layout"]["theme"], "chalkboard")
+
+    def test_partial_seasonal_merges(self):
+        merged = server.deep_merge(server.default_config(), {"layout": {"seasonal": {"mode": "off"}}})
+        s = merged["layout"]["seasonal"]
+        self.assertEqual(s["mode"], "off")
+        self.assertIn("christmas", s["ranges"])
+
+    def test_public_config_includes_seasonal(self):
+        self.assertIn("seasonal", server.default_config()["layout"])
+
+
+class FontTests(unittest.TestCase):
+    def test_bundled_fonts_and_licenses(self):
+        for family, filename in seasonal.DISPLAY_FONTS.items():
+            path = FONTS / filename
+            self.assertTrue(path.is_file(), filename)
+            self.assertEqual(path.read_bytes()[:4], b"wOF2", filename)
+        for name in ("Nunito-SemiBold.woff2", "Nunito-Bold.woff2"):
+            self.assertTrue((FONTS / name).is_file(), name)
+        licenses = {
+            "OFL-Bungee.txt": "SIL OPEN FONT LICENSE",
+            "OFL-Cinzel.txt": "SIL OPEN FONT LICENSE",
+            "OFL-Nunito.txt": "SIL OPEN FONT LICENSE",
+            "OFL-Satisfy.txt": "Apache License",
+            "OFL-MountainsOfChristmas.txt": "Apache License",
+        }
+        for name, marker in licenses.items():
+            text = (FONTS / name).read_text(encoding="utf-8", errors="replace")
+            self.assertIn(marker, text, name)
+
+    def test_no_hard_to_read_fonts(self):
+        names = [p.name.lower() for p in FONTS.iterdir()]
+        self.assertFalse(any("creepster" in n for n in names))
+        self.assertNotIn("Creepster", seasonal.DISPLAY_FONTS)
+
+    def test_body_font_is_readable_everywhere_but_clock(self):
+        css = (ROOT / "static" / "seasonal.css").read_text(encoding="utf-8")
+        # display font only on the big clock and big temperature
+        import re
+        for m in re.finditer(r"([^{}]+)\{[^}]*font-family:\s*var\(--display-font\)", css):
+            selector = m.group(1)
+            for part in selector.split(","):
+                self.assertTrue(any(k in part for k in ("#time", "#ampm", "#wx-temp")), part)
+
+
+class ContrastTests(unittest.TestCase):
+    """WCAG AA: >= 4.5:1 for normal text, >= 3:1 for large text (clock)."""
+
+    NORMAL = 4.5
+    LARGE = 3.0
+
+    def test_reference_values(self):
+        self.assertAlmostEqual(contrast.contrast_ratio("#000000", "#ffffff"), 21.0, places=2)
+        self.assertAlmostEqual(contrast.contrast_ratio("#777777", "#ffffff"), 4.48, places=2)
+
+    def test_every_theme_palette(self):
+        failures = []
+        report = []
+        for theme, pal in seasonal.palettes().items():
+            for bg_key in ("bg", "bg2"):
+                bg = pal[bg_key]
+                for fg_key, minimum in (("text", self.NORMAL), ("muted", self.NORMAL), ("accent", self.NORMAL),
+                                        ("up", self.NORMAL), ("down", self.NORMAL)):
+                    ratio = contrast.contrast_ratio(pal[fg_key], bg)
+                    report.append((theme, f"{fg_key}/{bg_key}", ratio))
+                    if ratio < minimum:
+                        failures.append(f"{theme}: {fg_key} on {bg_key} = {ratio:.2f} < {minimum}")
+            chip = contrast.contrast_ratio("#ffffff", pal["chip"])
+            report.append((theme, "chip text #fff/chip", chip))
+            if chip < self.NORMAL:
+                failures.append(f"{theme}: white chip text on chip = {chip:.2f}")
+            # palettes are dark: background luminance must be low so light text is the right choice
+            lum = contrast.relative_luminance(contrast.parse_color(pal["bg"]))
+            self.assertLess(lum, 0.1, f"{theme} background is not dark")
+        if failures:
+            self.fail("\n".join(failures))
+
+    def test_glass_scrim_over_white_photo(self):
+        """Glass layout: text sits over the photo. Model a pure-white photo."""
+        css = (ROOT / "static" / "seasonal.css").read_text(encoding="utf-8")
+        import re
+        block = re.search(r"body\.theme-glass #vignette \{(.*?)\}", css, re.S).group(1)
+        alphas = [float(a) for a in re.findall(r"rgba\(0,0,0,([0-9.]+)\)", block)]
+        self.assertTrue(alphas)
+        # left edge horizontal gradient first stop, top vertical gradient first stop
+        h_left = alphas[0]
+        h_block, v_block = block.split("linear-gradient(180deg", 1)
+        h_left = float(re.findall(r"rgba\(0,0,0,([0-9.]+)\)", h_block)[0])
+        v_alpha = float(re.findall(r"rgba\(0,0,0,([0-9.]+)\)", v_block)[0])
+        white = (255, 255, 255, 1.0)
+        clock_bg = contrast.over((0, 0, 0, v_alpha), contrast.over((0, 0, 0, h_left), white))
+        muted = re.search(r"body\.theme-glass \{[^}]*--muted:\s*([^;]+);", css).group(1).strip()
+        self.assertGreaterEqual(contrast.contrast_ratio("#eef3f8", clock_bg), self.LARGE, "glass clock")
+        self.assertGreaterEqual(contrast.contrast_ratio(muted, clock_bg), self.NORMAL, "glass date/ampm")
+        # panels: glass background over the scrim
+        glass = contrast.parse_color(re.search(r"--glass:\s*([^;]+);", css).group(1).strip())
+        panel_bg = contrast.over(glass, clock_bg)
+        self.assertGreaterEqual(contrast.contrast_ratio(muted, panel_bg), self.NORMAL, "glass panel muted")
+
+    def test_calendar_chip_text_choice(self):
+        """Per-calendar colours: choosing black or white text always reaches 4.5:1."""
+        import itertools
+        worst = 99
+        for r, g, b in itertools.product(range(0, 256, 15), repeat=3):
+            bg = (r, g, b, 1.0)
+            best = max(contrast.contrast_ratio((255, 255, 255, 1), bg), contrast.contrast_ratio((0, 0, 0, 1), bg))
+            worst = min(worst, best)
+        self.assertGreaterEqual(worst, 4.5)
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -1,0 +1,275 @@
+/* Seasonal themes (v1.5.0).
+   Readability rules baked in:
+   - every palette is dark with light text (checked by tests/test_seasonal.py, WCAG AA);
+   - body text, events and small labels always use the body font (Nunito);
+   - display fonts are only applied to the large clock and the big weather temperature;
+   - decorations sit behind the content (#app is z-index 2), are kept to the outer
+     edges with a mask, and are drawn at low opacity. */
+
+@font-face { font-family: "Nunito"; src: url("/static/fonts/Nunito-SemiBold.woff2") format("woff2"); font-weight: 600; font-style: normal; font-display: swap; }
+@font-face { font-family: "Nunito"; src: url("/static/fonts/Nunito-Bold.woff2") format("woff2"); font-weight: 700 900; font-style: normal; font-display: swap; }
+@font-face { font-family: "Mountains of Christmas"; src: url("/static/fonts/MountainsOfChristmas-Regular.woff2") format("woff2"); font-weight: 400; font-style: normal; font-display: swap; }
+@font-face { font-family: "Satisfy"; src: url("/static/fonts/Satisfy-Regular.woff2") format("woff2"); font-weight: 400; font-style: normal; font-display: swap; }
+@font-face { font-family: "Cinzel"; src: url("/static/fonts/Cinzel-SemiBold.woff2") format("woff2"); font-weight: 600; font-style: normal; font-display: swap; }
+@font-face { font-family: "Bungee"; src: url("/static/fonts/Bungee-Regular.woff2") format("woff2"); font-weight: 400; font-style: normal; font-display: swap; }
+
+:root {
+  --body-font: "Nunito", "Segoe UI", "Noto Sans", sans-serif;
+  --display-font: var(--ui-font);
+  --season-bg: #15243c;
+  --season-bg2: #1b2c46;
+  --decor-color: #ffffff;
+}
+
+/* ---- Palette + fonts for any active seasonal theme ---- */
+body.seasonal {
+  --text-shadow-photo: 0 1px 2px rgba(0, 0, 0, 0.95), 0 0 10px rgba(0, 0, 0, 0.8), 0 0 22px rgba(0, 0, 0, 0.6);
+}
+body.seasonal.theme-chalkboard {
+  background: var(--season-bg);
+  background-image: linear-gradient(160deg, var(--season-bg2) 0%, var(--season-bg) 55%, var(--season-bg) 100%);
+}
+/* Readable body font for everything except the big clock / big temperature. */
+body.seasonal.seasonal-themefont,
+body.seasonal.seasonal-themefont.theme-chalkboard,
+body.seasonal.seasonal-themefont.theme-glass {
+  font-family: var(--body-font);
+  font-weight: 600;
+}
+body.seasonal.seasonal-themefont #time,
+body.seasonal.seasonal-themefont #ampm,
+body.seasonal.seasonal-themefont #wx-temp {
+  font-family: var(--display-font);
+  font-weight: 400;
+}
+/* Script / display fonts run a little small; give them room. */
+body.seasonal.seasonal-themefont.display-script #time { font-size: clamp(72px, 8.4vw, 132px); }
+body.seasonal.seasonal-themefont.display-script #ampm { font-size: clamp(34px, 3.8vw, 60px); }
+
+body.seasonal .chip { background: var(--chip); color: #fff; }
+body.seasonal.theme-chalkboard .quotes-label { color: var(--accent); }
+body.seasonal .week .num.today .circ { border-color: var(--accent); }
+body.seasonal #photo-frame { box-shadow: 0 0 0 1px var(--line), 0 10px 28px rgba(0,0,0,0.35); }
+
+
+/* Glass layout stacking fix: the full-screen photo lives inside #app (z-index 2), so it
+   painted over the clock and over the #vignette scrim (z-index 1).  Let #app stop forming
+   a stacking context in the glass layout and lift the text panels above photo + scrim. */
+body.theme-glass #app { z-index: auto; }
+body.theme-glass #photo-frame { z-index: 0; }
+body.theme-glass #vignette, body.theme-glass #season-decor { z-index: 1; }
+body.theme-glass #clock-block,
+body.theme-glass #weather,
+body.theme-glass #calendar-panel,
+body.theme-glass #stocks-bottom,
+body.theme-glass #stocks-under-clock,
+body.theme-glass #stocks-under-weather,
+body.theme-glass #stocks-left-bottom { position: relative; z-index: 2; }
+
+/* ---- Glass layout: photos are the background ----
+   The scrim is built from overlapping translucent layers, each behind all text.  It is
+   heavier along the left column (clock + agenda), the right weather panel and the bottom
+   stocks bar, and lighter in the middle-right where the photo shows through.
+   tests/test_seasonal.py models a pure-white photo behind every text zone and requires
+   >= 4.5:1 for normal text (>= 3:1 for the large clock). */
+body.theme-glass #vignette {
+  background:
+    linear-gradient(90deg, rgba(0,0,0,0.56) 0%, rgba(0,0,0,0.52) 36%, rgba(0,0,0,0.10) 52%, rgba(0,0,0,0.10) 66%, rgba(0,0,0,0.30) 78%, rgba(0,0,0,0.30) 100%),
+    linear-gradient(180deg, rgba(0,0,0,0.18) 0%, rgba(0,0,0,0.14) 40%, rgba(0,0,0,0.14) 75%, rgba(0,0,0,0.40) 100%);
+}
+body.theme-glass { --glass: rgba(6, 8, 12, 0.64); --muted: rgba(238, 243, 248, 0.90); }
+/* seasonal tint (kept light so the photo stays visible) */
+body.seasonal.theme-glass #vignette::after {
+  content: "";
+  position: absolute; inset: 0;
+  background: var(--season-bg);
+  opacity: 0.15;
+}
+/* Dark halo around glass text: reinforces edges on busy photos. */
+body.theme-glass #clock-block,
+body.theme-glass #weather,
+body.theme-glass #calendar-panel,
+body.theme-glass .stocks-slot {
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.9), 0 0 10px rgba(0, 0, 0, 0.65);
+}
+body.seasonal.theme-glass .section-label { color: var(--accent); }
+
+/* ---- Decoration layer ---- */
+#season-decor {
+  position: fixed;
+  inset: 0;
+  z-index: 1;
+  pointer-events: none;
+  overflow: hidden;
+  display: none;
+  color: var(--decor-color);
+}
+body.decor-on #season-decor { display: block; }
+/* Regions.  Each one is masked so decorations only appear where no text is drawn:
+   - .top-strip: the top 16px above the clock / calendar headers (Christmas lights)
+   - .band:      the bottom strip under the calendar, right of the left column (no text there)
+   - .corner-*:  outer corners (halloween pumpkins sit in the bottom-right corner only) */
+#season-decor .region { position: absolute; inset: 0; pointer-events: none; }
+#season-decor .top-strip {
+  -webkit-mask-image:
+    linear-gradient(180deg, #000 0, #000 12px, transparent 16px),
+    linear-gradient(90deg, transparent 0, transparent calc(var(--left-width, 30%) + 1%), #000 calc(var(--left-width, 30%) + 3%));
+  -webkit-mask-composite: source-in;
+  mask-image:
+    linear-gradient(180deg, #000 0, #000 12px, transparent 16px),
+    linear-gradient(90deg, transparent 0, transparent calc(var(--left-width, 30%) + 1%), #000 calc(var(--left-width, 30%) + 3%));
+  mask-composite: intersect;
+}
+#season-decor .band {
+  -webkit-mask-image:
+    linear-gradient(0deg, #000 0, #000 5%, transparent 10%),
+    linear-gradient(90deg, transparent 0, transparent calc(var(--left-width, 30%) + 1%), #000 calc(var(--left-width, 30%) + 3%));
+  -webkit-mask-composite: source-in;
+  mask-image:
+    linear-gradient(0deg, #000 0, #000 5%, transparent 10%),
+    linear-gradient(90deg, transparent 0, transparent calc(var(--left-width, 30%) + 1%), #000 calc(var(--left-width, 30%) + 3%));
+  mask-composite: intersect;
+}
+#season-decor .layer { position: absolute; inset: 0; background-repeat: repeat; background-position: left bottom; }
+#season-decor .edge-top { position: absolute; left: 0; right: 0; top: 0; height: 26px; }
+#season-decor .corner { position: absolute; width: 22vmin; height: 22vmin; opacity: 0.34; background-repeat: no-repeat; background-size: contain; }
+#season-decor .corner.tl { top: -2vmin; left: -2vmin; }
+#season-decor .corner.tr { top: -2vmin; right: -2vmin; }
+#season-decor .corner.bl { bottom: -2vmin; left: -2vmin; }
+#season-decor .corner.br { bottom: -2vmin; right: -2vmin; }
+
+/* snow (winter) and light snowfall (christmas) */
+.decor-snow .snow, .decor-lights .snow {
+  background-image:
+    radial-gradient(circle, currentColor 0 2.2px, transparent 2.8px),
+    radial-gradient(circle, currentColor 0 1.4px, transparent 2px);
+  background-size: 70px 80px, 48px 56px;
+  background-position: 0 0, 50px 70px;
+  opacity: 0.42;
+  animation: season-fall 26s linear infinite;
+}
+.decor-lights .snow { opacity: 0.22; }
+/* Christmas string lights along the very top edge */
+.decor-lights .edge-top {
+  height: 16px;
+  background-image:
+    radial-gradient(circle at 50% 70%, #ff6b6b 0 4px, transparent 5px),
+    radial-gradient(circle at 50% 70%, #ffe08a 0 4px, transparent 5px),
+    radial-gradient(circle at 50% 70%, #7ee0a8 0 4px, transparent 5px),
+    radial-gradient(circle at 50% 70%, #8fc2ff 0 4px, transparent 5px);
+  background-size: 120px 16px;
+  background-position: 0 0, 30px 0, 60px 0, 90px 0;
+  background-repeat: repeat-x;
+  opacity: 0.55;
+}
+.decor-lights .edge-top::before {
+  content: "";
+  position: absolute; left: 0; right: 0; top: 3px; height: 8px;
+  border-bottom: 2px solid rgba(255, 255, 255, 0.25);
+  border-radius: 0 0 50% 50%;
+}
+
+/* hearts (valentine's) */
+.decor-hearts .float {
+  background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><path fill='%23ffd6e3' d='M16 28S3 20 3 11.5C3 7 6.5 4 10 4c2.6 0 4.8 1.5 6 3.6C17.2 5.5 19.4 4 22 4c3.5 0 7 3 7 7.5C29 20 16 28 16 28z'/></svg>");
+  background-size: 64px 72px;
+  opacity: 0.30;
+  animation: season-rise 34s linear infinite;
+}
+
+/* blossoms (spring) */
+.decor-blossoms .float {
+  background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><g fill='%23f6d6ea'><circle cx='16' cy='8' r='5'/><circle cx='23.6' cy='13.5' r='5'/><circle cx='20.7' cy='22.5' r='5'/><circle cx='11.3' cy='22.5' r='5'/><circle cx='8.4' cy='13.5' r='5'/></g><circle cx='16' cy='16' r='3' fill='%23fff1b8'/></svg>");
+  background-size: 64px 72px;
+  opacity: 0.32;
+  animation: season-drift 38s linear infinite;
+}
+
+/* clovers (st patrick's) */
+.decor-clovers .float {
+  background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><g fill='%23bdf0a8'><circle cx='16' cy='9' r='6'/><circle cx='9.5' cy='18' r='6'/><circle cx='22.5' cy='18' r='6'/><path d='M15 18h2l1.5 11h-5z'/></g></svg>");
+  background-size: 64px 72px;
+  opacity: 0.30;
+  animation: season-drift 40s linear infinite;
+}
+
+/* eggs (easter) */
+.decor-eggs .float {
+  background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 40'><path fill='%23efe3ff' d='M16 2C8 2 3 15 3 25c0 8 6 13 13 13s13-5 13-13C29 15 24 2 16 2z'/><path d='M4 22c8 4 16 4 24 0' stroke='%23f5dc95' stroke-width='2.5' fill='none'/></svg>");
+  background-size: 60px 70px;
+  opacity: 0.28;
+}
+
+/* sun glow (summer) */
+.decor-sun .corner.tr {
+  width: 34vmin; height: 34vmin;
+  opacity: 0.20;
+  background-image: radial-gradient(circle, #ffe6a8 0 18%, rgba(255, 230, 168, 0.35) 30%, transparent 62%);
+}
+
+/* fireworks (4th of july) */
+.decor-fireworks .burst {
+  position: absolute;
+  width: 26vmin; height: 26vmin;
+  opacity: 0.30;
+  background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><g stroke='%23ffffff' stroke-width='2.2' stroke-linecap='round'><path d='M50 50V12M50 50V88M50 50H12M50 50H88M50 50 23 23M50 50l54 54M50 50 77 23M50 50 23 77'/></g><g fill='%23ffb3b3'><circle cx='50' cy='8' r='3'/><circle cx='50' cy='92' r='3'/><circle cx='8' cy='50' r='3'/><circle cx='92' cy='50' r='3'/><circle cx='20' cy='20' r='3'/><circle cx='80' cy='80' r='3'/><circle cx='80' cy='20' r='3'/><circle cx='20' cy='80' r='3'/></g></svg>");
+  background-size: contain;
+  background-repeat: no-repeat;
+  animation: season-burst 9s ease-out infinite;
+}
+.decor-fireworks .burst.b1 { bottom: -16vmin; left: 36%; width: 22vmin; height: 22vmin; }
+.decor-fireworks .burst.b2 { bottom: -14vmin; right: 1%; animation-delay: 3s; width: 24vmin; height: 24vmin; }
+.decor-fireworks .burst.b3 { bottom: -15vmin; left: 62%; animation-delay: 6s; width: 20vmin; height: 20vmin; }
+
+/* leaves (fall, thanksgiving) */
+.decor-leaves .float {
+  background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><path fill='%23f3b25a' d='M27 4C14 4 5 12 5 23c0 2 .4 3.6 1 5l-3 3 1.6 1.6 3-3c1.4.6 3 1 5 1C23 30.6 28 20 27 4z'/><path d='M8 26 24 8' stroke='%232a170d' stroke-width='1.4'/></svg>");
+  background-size: 64px 72px;
+  opacity: 0.34;
+  animation: season-fall 30s linear infinite;
+}
+body.season-thanksgiving .decor-leaves .float { opacity: 0.28; }
+
+/* bats + pumpkins (halloween) */
+.decor-bats .float {
+  background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 32'><path fill='%23ff9d3d' d='M32 12c-2-6-6-8-10-8 1 3 0 5-2 6-4-3-10-3-16-1 5 2 7 5 7 8 3-2 6-2 8 0 2 3 4 6 6 9 1-3 3-5 7-5s6 2 7 5c2-3 4-6 6-9 2-2 5-2 8 0 0-3 2-6 7-8-6-2-12-2-16 1-2-1-3-3-2-6-4 0-8 2-10 8z'/></svg>");
+  background-size: 84px 60px;
+  opacity: 0.30;
+  animation: season-drift 36s linear infinite;
+}
+.decor-bats .corner.pumpkin {
+  opacity: 0.26;
+  background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'><path fill='%23ff9d3d' d='M30 12h4v6c12-4 26 4 26 20 0 12-10 20-20 20-3 0-6-1-8-2-2 1-5 2-8 2C14 58 4 50 4 38 4 22 18 14 30 18z'/><path fill='%237cc47c' d='M30 6c0 6 2 9 6 10-1-5-2-8-6-10z'/></svg>");
+}
+
+/* Slow sideways drift only (a few px), so shapes never wander up into text. */
+@keyframes season-fall {
+  from { transform: translate3d(0, 0, 0); }
+  to { transform: translate3d(-70px, 0, 0); }
+}
+@keyframes season-rise {
+  from { transform: translate3d(0, 0, 0); }
+  to { transform: translate3d(64px, 0, 0); }
+}
+@keyframes season-drift {
+  from { transform: translate3d(-40px, 0, 0); }
+  to { transform: translate3d(40px, 0, 0); }
+}
+@keyframes season-burst {
+  0% { opacity: 0.30; transform: scale(0.92); }
+  20% { opacity: 0.42; transform: scale(1); }
+  70% { opacity: 0.30; transform: scale(1.04); }
+  100% { opacity: 0.30; transform: scale(0.92); }
+}
+
+/* Motion off: decorations stay as a still image. */
+body.no-anim #season-decor .layer,
+body.no-anim #season-decor .burst { animation: none !important; }
+body.no-anim #season-decor .burst { opacity: 0.22; }
+@media (prefers-reduced-motion: reduce) {
+  #season-decor .layer, #season-decor .burst { animation: none !important; }
+  #season-decor .burst { opacity: 0.22; }
+}
+
+/* Glass mini calendar: neighbouring-month days were rgba(...,0.22) (about 1.4:1). */
+body.theme-glass #mini-cal .cell.muted { color: rgba(244, 241, 234, 0.78); }
