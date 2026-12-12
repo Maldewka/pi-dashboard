@@ -367,5 +367,35 @@ class ContrastTests(unittest.TestCase):
         self.assertEqual(px_max(css, "body.seasonal.seasonal-themefont.display-script #time"), 132)
 
 
+    def test_chalkboard_clock_is_left_aligned_and_vertically_centered(self):
+        """v1.5.6: the chalkboard clock stays left-aligned and moves up so it sits
+        vertically centered between the top edge and the Quotes row."""
+        html = (ROOT / "static" / "index.html").read_text(encoding="utf-8")
+        css = (ROOT / "static" / "seasonal.css").read_text(encoding="utf-8")
+
+        text = re.sub(r"/\*.*?\*/", "", html + css, flags=re.S)
+        rules = re.findall(r"([^{}]*#time-row[^{}]*)\{([^}]*)\}", text)
+        moved = [(sel.strip(), body) for sel, body in rules if "transform" in body]
+        # Exactly one rule moves the time row, and only in the chalkboard layout.
+        self.assertEqual(len(moved), 1, moved)
+        sel, body = moved[0]
+        self.assertEqual(sel, "body.theme-chalkboard #time-row")
+        m = re.search(r"transform:\s*translateY\(\s*(-?[0-9.]+)px\s*\)", body)
+        self.assertIsNotNone(m, body)
+        shift = float(m.group(1))
+        self.assertLess(shift, 0, "clock moves up, toward the middle of its space")
+        self.assertGreater(shift, -24, "clock stays clear of the top edge")
+        # No horizontal move: the clock stays left-aligned.
+        self.assertNotRegex(body, r"translate(X|3d)?\(")
+        self.assertNotRegex(body, r"translate\(\s*-?[0-9.]+[a-z%]*\s*,")
+        # A transform does not reflow, so the Quotes row and widgets below stay put;
+        # margins or positioning on the time row would move them.
+        self.assertNotRegex(body, r"(margin|position|top)\s*:")
+        row = re.search(r"#time-row\s*\{([^}]*)\}", html).group(1)
+        self.assertNotIn("justify-content", row)
+        # Glass layout is untouched by the chalkboard clock position.
+        self.assertNotRegex(text, r"theme-glass[^{}]*#time-row[^{}]*\{[^}]*transform")
+
+
 if __name__ == "__main__":
     unittest.main()

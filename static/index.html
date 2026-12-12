@@ -94,6 +94,11 @@
       margin-left: 2px;
     }
     body.theme-chalkboard #stocks-under-clock { margin-top: 6px; }
+    /* Clock position (v1.5.6): left-aligned and moved up so the chalkboard clock sits
+       vertically centered between the top edge and the Quotes row. A transform only
+       moves the time row visually, so the Quotes row, photo, weather and calendar
+       keep their positions. Glass keeps its own clock placement. */
+    body.theme-chalkboard #time-row { transform: translateY(-12px); }
     body.theme-chalkboard #date { display: none; }
 
     .stocks-slot { display: none; }
