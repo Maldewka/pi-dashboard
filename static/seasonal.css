@@ -45,6 +45,10 @@ body.seasonal.seasonal-themefont #wx-temp {
 /* Script / display fonts run a little small; give them room. */
 body.seasonal.seasonal-themefont.display-script #time { font-size: clamp(72px, 8.4vw, 132px); }
 body.seasonal.seasonal-themefont.display-script #ampm { font-size: clamp(34px, 3.8vw, 60px); }
+/* v1.5.5: chalkboard script clocks (Christmas, Valentine's, Spring, Easter) follow
+   the smaller chalkboard clock scale. The glass layout keeps the sizes above. */
+body.theme-chalkboard.seasonal.seasonal-themefont.display-script #time { font-size: clamp(60px, 7vw, 110px); }
+body.theme-chalkboard.seasonal.seasonal-themefont.display-script #ampm { font-size: clamp(28px, 3.2vw, 52px); }
 
 body.seasonal .chip { background: var(--chip); color: #fff; }
 body.seasonal.theme-chalkboard .quotes-label { color: var(--accent); }

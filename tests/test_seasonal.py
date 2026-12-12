@@ -341,6 +341,31 @@ class ContrastTests(unittest.TestCase):
             ratio = contrast.contrast_ratio(col, "#384766")
             self.assertGreaterEqual(ratio, self.NORMAL, f"{name} {col} on bright chalkboard = {ratio:.2f}")
 
+    def test_chalkboard_clock_is_scaled_with_room_above_and_below(self):
+        """v1.5.5: the chalkboard clock is smaller and has space above it and before the Quotes row."""
+        html = (ROOT / "static" / "index.html").read_text(encoding="utf-8")
+        css = (ROOT / "static" / "seasonal.css").read_text(encoding="utf-8")
+
+        def px_max(text, selector):
+            block = re.search(re.escape(selector) + r"\s*\{([^}]*)\}", text).group(1)
+            m = re.search(r"font-size:\s*clamp\(\s*[0-9.]+px\s*,\s*[0-9.]+vw\s*,\s*([0-9.]+)px\s*\)", block)
+            self.assertIsNotNone(m, selector)
+            return float(m.group(1))
+
+        self.assertLess(px_max(html, "body.theme-chalkboard #time"), 118)
+        self.assertLess(px_max(html, "body.theme-chalkboard #ampm"), 62)
+        self.assertLess(
+            px_max(css, "body.theme-chalkboard.seasonal.seasonal-themefont.display-script #time"),
+            132,
+        )
+        pad = re.search(r"body\.theme-chalkboard #clock-block\s*\{([^}]*)\}", html).group(1)
+        self.assertRegex(pad, r"padding-top:\s*[1-9]")
+        gap = re.search(r"body\.theme-chalkboard #stocks-under-clock\s*\{([^}]*)\}", html).group(1)
+        self.assertRegex(gap, r"margin-top:\s*[1-9]")
+        # Glass layout keeps its own clock size.
+        self.assertIn("body.theme-glass #time { font-size: clamp(72px, 9vw, 148px);", html)
+        self.assertEqual(px_max(css, "body.seasonal.seasonal-themefont.display-script #time"), 132)
+
 
 if __name__ == "__main__":
     unittest.main()
