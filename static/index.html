@@ -110,17 +110,22 @@
       text-transform: none;
       margin-right: 4px;
     }
+    /* Ticker colours (v1.5.4): symbol, price and move are three distinct colours.
+       Fixed colours, not palette variables, so they stay distinct on every seasonal
+       theme (the old symbol used --muted, which reads almost white next to the price).
+       Each is >= 4.5:1 on the default chalkboard and every seasonal background. */
     body.theme-chalkboard .quote-line {
       display: flex;
-      gap: 8px;
+      gap: 12px;
       align-items: baseline;
       font-size: 14px;
     }
-    body.theme-chalkboard .quote-line .sym { color: var(--muted); }
-    body.theme-chalkboard .quote-line .px { color: var(--text); }
-    body.theme-chalkboard .quote-line.up .chg { color: var(--up); }
-    body.theme-chalkboard .quote-line.down .chg { color: var(--down); }
-    body.theme-chalkboard .quote-line.flat .chg { color: var(--muted); }
+    body.theme-chalkboard .quote-line .sym { color: #67e8f9; }
+    body.theme-chalkboard .quote-line .px { color: #ffffff; }
+    body.theme-chalkboard .quote-line.up .chg { color: #6dffb0; }
+    body.theme-chalkboard .quote-line.down .chg { color: #ff9b9b; }
+    body.theme-chalkboard .quote-line.flat .chg { color: #d5dde8; }
+    body.theme-chalkboard .quote-line .px.na { color: #d5dde8; }
 
     #photo-frame {
       position: relative;
@@ -842,7 +847,7 @@
           const arrow = cls === "up" ? "▲" : cls === "down" ? "▼" : "•";
           const pct = q.change_percent == null ? "" : " " + (q.change_percent > 0 ? "+" : "") + Number(q.change_percent).toFixed(Math.abs(q.change_percent) < 1 ? 2 : 2) + "%";
           const chgTxt = chg == null ? "" : arrow + " " + (chg > 0 ? "+" : "") + formatPrice(chg) + pct;
-          return `<span class="quote-line ${cls}"><span class="sym">${escapeHtml(q.ticker || "")}</span><span class="px">${q.ok === false ? "—" : formatPrice(q.price)}</span><span class="chg">${q.ok === false ? "" : chgTxt}</span></span>`;
+          return `<span class="quote-line ${cls}"><span class="sym">${escapeHtml(q.ticker || "")}</span><span class="px${q.ok === false ? " na" : ""}">${q.ok === false ? "—" : formatPrice(q.price)}</span><span class="chg">${q.ok === false ? "" : chgTxt}</span></span>`;
         }).join("");
       } else {
         html = quotes.map((q) => {

@@ -310,6 +310,37 @@ class ContrastTests(unittest.TestCase):
                 ratio = contrast.contrast_ratio(pal[fg_key], blended)
                 self.assertGreaterEqual(ratio, self.NORMAL, f"{fg_key} over pumpkins on {bg_key} = {ratio:.2f}")
 
+    def _rule(self, css, selector):
+        m = re.search(re.escape(selector) + r"\s*\{([^}]*)\}", css)
+        self.assertIsNotNone(m, selector)
+        return m.group(1)
+
+    def test_ticker_symbol_price_and_move_have_distinct_colors(self):
+        css = (ROOT / "static" / "index.html").read_text(encoding="utf-8")
+        html = css
+        sym = re.search(r"color:\s*(#[0-9a-fA-F]{6})", self._rule(css, "body.theme-chalkboard .quote-line .sym")).group(1).lower()
+        px = re.search(r"color:\s*(#[0-9a-fA-F]{6})", self._rule(css, "body.theme-chalkboard .quote-line .px")).group(1).lower()
+        up = re.search(r"color:\s*(#[0-9a-fA-F]{6})", self._rule(css, "body.theme-chalkboard .quote-line.up .chg")).group(1).lower()
+        down = re.search(r"color:\s*(#[0-9a-fA-F]{6})", self._rule(css, "body.theme-chalkboard .quote-line.down .chg")).group(1).lower()
+        flat = re.search(r"color:\s*(#[0-9a-fA-F]{6})", self._rule(css, "body.theme-chalkboard .quote-line.flat .chg")).group(1).lower()
+        na = re.search(r"color:\s*(#[0-9a-fA-F]{6})", self._rule(css, "body.theme-chalkboard .quote-line .px.na")).group(1).lower()
+        self.assertEqual(len({sym, px, up, down}), 4, (sym, px, up, down))
+        self.assertNotIn("var(--muted)", self._rule(css, "body.theme-chalkboard .quote-line .sym"))
+        gap = re.search(r"gap:\s*([0-9.]+)px", self._rule(css, "body.theme-chalkboard .quote-line")).group(1)
+        self.assertGreater(float(gap), 8)
+        self.assertLessEqual(float(gap), 14)
+        self.assertIn('class="px${q.ok === false ? " na" : ""}"', html)
+        pals = seasonal.palettes()
+        self.assertGreaterEqual(len(pals), 12)
+        for name, col in (("symbol", sym), ("price", px), ("up", up), ("down", down), ("flat", flat), ("unavailable", na)):
+            for theme, pal in pals.items():
+                for bg_key in ("bg", "bg2"):
+                    ratio = contrast.contrast_ratio(col, pal[bg_key])
+                    self.assertGreaterEqual(ratio, self.NORMAL, f"{name} {col} on {theme} {bg_key} = {ratio:.2f}")
+            # default theme can also show the chalkboard photo; its brightest pixels are about #384766
+            ratio = contrast.contrast_ratio(col, "#384766")
+            self.assertGreaterEqual(ratio, self.NORMAL, f"{name} {col} on bright chalkboard = {ratio:.2f}")
+
 
 if __name__ == "__main__":
     unittest.main()
